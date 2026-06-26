@@ -1,0 +1,68 @@
+[
+  {
+    "Category": "Original",
+    "Status": "OK",
+    "N": 20,
+    "ACC": 80.0,
+    "Precision": 100.0,
+    "Recall": 60.0,
+    "F1": 75.0,
+    "AUC": 74.5,
+    "AP": 80.26
+  },
+  {
+    "Category": "highly_compressed",
+    "Status": "OK",
+    "N": 20,
+    "ACC": 80.0,
+    "Precision": 87.5,
+    "Recall": 70.0,
+    "F1": 77.78,
+    "AUC": 75.5,
+    "AP": 84.17
+  },
+  {
+    "Category": "low_resolution",
+    "Status": "OK",
+    "N": 20,
+    "ACC": 80.0,
+    "Precision": 71.43,
+    "Recall": 100.0,
+    "F1": 83.33,
+    "AUC": 78.0,
+    "AP": 72.55
+  },
+  {
+    "Category": "re_encoded",
+    "Status": "OK",
+    "N": 20,
+    "ACC": 55.0,
+    "Precision": 52.63,
+    "Recall": 100.0,
+    "F1": 68.97,
+    "AUC": 50.5,
+    "AP": 50.26
+  },
+  {
+    "Category": "partial_face_visibility",
+    "Status": "OK",
+    "N": 20,
+    "ACC": 80.0,
+    "Precision": 75.0,
+    "Recall": 90.0,
+    "F1": 81.82,
+    "AUC": 86.0,
+    "AP": 86.85
+  },
+  {
+    "Category": "OVERALL",
+    "Status": "OK",
+    "N": 100,
+    "ACC": 75.0,
+    "Precision": 71.19,
+    "Recall": 84.0,
+    "F1": 77.06,
+    "AUC": 72.06,
+    "AP": 68.4
+  }
+]
