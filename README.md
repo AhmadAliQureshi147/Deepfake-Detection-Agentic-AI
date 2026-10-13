@@ -32,15 +32,27 @@ Agent math, scores, and configuration: [FEATURES.md](FEATURES.md)
 
 ## Quick start (Ubuntu 22.04+)
 
+Model weights (`.h5`) are stored with **Git LFS**. Install Git LFS once, then clone:
+
 ```bash
+# One-time on the new VM
+sudo apt-get update
+sudo apt-get install -y git-lfs
+git lfs install
+
+# Clone (pulls code + models)
 git clone https://github.com/AhmadAliQureshi147/Deepfake-Detection-Agentic-AI.git
 cd Deepfake-Detection-Agentic-AI
+
+# If you already cloned without LFS:
+# git lfs pull
+
 sed -i 's/\r$//' setup.sh start.sh scripts/*.sh
 chmod +x setup.sh start.sh scripts/*.sh
 ./setup.sh --fresh
 ```
 
-Edit `.env` (copy from `.env.example` if needed):
+Edit `.env` (created from `.env.example` by setup):
 
 ```env
 OPENAI_API_KEY=your_key_here
@@ -68,14 +80,19 @@ Typical full run: **4–7 minutes** (all agents + CrewAI on CPU).
 
 ## Model weights
 
-Place `best_model_effatt.h5` in `models/`, or set in `.env`:
+The repo includes:
+
+| File | Purpose |
+|------|---------|
+| `models/best_model_effatt.h5` | EfficientNetB7 detector (~744 MB, Git LFS) |
+| `models/face_detection_yunet_2023mar.onnx` | Face detector |
+
+If the `.h5` is missing after clone (forgot Git LFS), `setup.sh` will download it from Hugging Face when `MODEL_REPO_ID` is set in `.env`:
 
 ```env
 MODEL_REPO_ID=CemRoot/deepfake-detection-model
 MODEL_FILENAME=best_model_effatt.h5
 ```
-
-Weights are downloaded on first analysis when `MODEL_REPO_ID` is set. The YuNet face detector ONNX file is included in `models/`.
 
 Verify the local detector:
 

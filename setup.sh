@@ -115,13 +115,36 @@ python -m pip install -r api/requirements.txt
 deactivate 2>/dev/null || true
 echo ""
 
-if [ -f models/best_model_effatt.h5 ] || [ -L models/best_model_effatt.h5 ]; then
-  echo ">> Model weights: found models/best_model_effatt.h5"
+echo ">> Model weights"
+WEIGHTS="models/best_model_effatt.h5"
+# Broken symlink (e.g. copy without Git LFS blobs) counts as missing
+if [ -L "$WEIGHTS" ] && [ ! -e "$WEIGHTS" ]; then
+  echo "   Removing broken symlink: $WEIGHTS"
+  rm -f "$WEIGHTS"
+fi
+if [ -f "$WEIGHTS" ] && [ -s "$WEIGHTS" ]; then
+  echo "   Found $WEIGHTS ($(du -h "$WEIGHTS" | awk '{print $1}'))"
 elif grep -qE '^MODEL_REPO_ID=.+' .env 2>/dev/null; then
-  echo ">> Model weights: will download on first analyze (MODEL_REPO_ID in .env)."
+  REPO_ID="$(grep -E '^MODEL_REPO_ID=' .env | head -1 | cut -d= -f2-)"
+  FILENAME="$(grep -E '^MODEL_FILENAME=' .env | head -1 | cut -d= -f2-)"
+  FILENAME="${FILENAME:-best_model_effatt.h5}"
+  echo "   Downloading $FILENAME from Hugging Face ($REPO_ID)…"
+  # shellcheck source=/dev/null
+  source .venv/bin/activate
+  python - <<PY
+from huggingface_hub import hf_hub_download
+import shutil
+from pathlib import Path
+path = hf_hub_download(repo_id="${REPO_ID}", filename="${FILENAME}", repo_type="model")
+dest = Path("models") / "${FILENAME}"
+dest.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(path, dest)
+print(f"   Saved {dest} ({dest.stat().st_size} bytes)")
+PY
+  deactivate 2>/dev/null || true
 else
   echo "WARNING: No models/best_model_effatt.h5"
-  echo "         Copy your .h5 into models/ or set MODEL_REPO_ID in .env"
+  echo "         Re-clone with Git LFS, or set MODEL_REPO_ID in .env and re-run setup."
 fi
 echo ""
 

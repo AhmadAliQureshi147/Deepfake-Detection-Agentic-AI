@@ -29,6 +29,7 @@ frontend/.tmp-*.pdf
 .DS_Store
 Thumbs.db
 
-# Large model weights (keep ONNX face detector tracked or in models/)
-models/*.h5
+# Keras weights are tracked via Git LFS (models/best_model_effatt.h5).
+# Ignore accidental extra weight dumps:
 models/*.keras
+!models/best_model_effatt.h5
