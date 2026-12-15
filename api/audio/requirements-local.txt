@@ -1,0 +1,7 @@
+# Install in .venv-audio after the CUDA PyTorch wheels from run.bat.
+# Do not add torch here: a later PyPI install can replace the CUDA build.
+transformers==4.48.3
+numpy
+scipy
+pyloudnorm
+huggingface_hub>=0.24,<1

@@ -1,13 +1,13 @@
 /** English UI copy (single-language app). */
 export const copy = {
   meta: {
-    title: "Image Deepfake Detection",
+    title: "GUARD · Deepfake Detection",
     subtitle:
-      "Deepfake image detection — upload a JPG or PNG to check whether a photo looks authentic or AI-generated.",
+      "Check one image or audio recording for signs of manipulation or AI generation.",
   },
   upload: {
-    label: "Image",
-    hint: "JPG or PNG. We resize to 128×128 for the on-device model (same as training).",
+    label: "Image or audio",
+    hint: "Images: JPG or PNG. Audio: WAV, MP3, FLAC, OGG, Opus, M4A, AAC or WebM (audio only). Maximum 15 MiB and 5 minutes per recording.",
     analyze: "Analyze",
     clear: "Clear",
     busy: "Analyzing…",
@@ -143,13 +143,13 @@ export const copy = {
       "Cannot reach the FastAPI backend. Typical fixes: run npm start from the project root (API :8000, UI :3000). On the same PC use http://127.0.0.1:3000 (not the LAN IP) and set NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 in frontend/.env.local. On your phone use http://<LAN-IP>:3000 and allow Windows firewall ports 3000 and 8000.",
     connectionMidRun:
       "The connection to the API dropped during analysis (often after 1–3 minutes). The API process may have crashed (out of memory) or Windows firewall blocked port 8000. Check the terminal where [api] runs for a Python error. Fixes: use http://127.0.0.1:3000 on the same PC, copy frontend/.env.local.example to frontend/.env.local, restart npm start, and try a smaller image. Set API_RELOAD=0 before npm start if the API keeps restarting.",
-    needFile: "Choose an image first.",
+    needFile: "Choose an image or audio file first.",
     sessionStoreFailed:
       "Analysis completed on the server, but this browser could not keep the report (private mode, storage blocked, or quota exceeded). Try a normal window, clear site data for this site, or refresh and analyze again — do not open an old results bookmark.",
     previewMismatch:
       "The photo preview does not match this analysis (an older report was still in browser storage). All maps and scores below are for the analyzed file named in the report — ignore the wrong preview thumbnail.",
     reportNotFound:
-      "Analysis finished on the server, but this browser no longer has that report. That often happens after a dev hot-reload or if storage was cleared. Go back and run Analyze again on the same image.",
+      "This browser no longer has that report. Go back and run Analyze again on the same file.",
     reportImagesMissing:
       "Scores and agent findings are shown, but forensic map images could not be loaded from browser storage. Run Analyze again if you need the heatmaps and ELA panels.",
     pdfNeedResult: "Run an analysis first, then download the PDF.",

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ResultsReport } from "@/components/ResultsReport";
-import type { AnalyzeResponse } from "@/lib/analysisTypes";
+import { AudioReport } from "@/components/AudioReport";
+import type { MediaResponse } from "@/lib/analysisTypes";
 import { copy } from "@/lib/copy";
 import {
   loadAnalysisSession,
@@ -16,7 +17,7 @@ type LoadState =
   | { status: "loading" }
   | {
       status: "ready";
-      result: AnalyzeResponse;
+      result: MediaResponse;
       meta: StoredAnalysisMeta | null;
       previewMismatch: boolean;
       imagesMissing: boolean;
@@ -75,6 +76,10 @@ export function ResultsClient() {
         </Link>
       </div>
     );
+  }
+
+  if (state.result.media_type === "audio") {
+    return <AudioReport key={runId} result={state.result} audio={state.meta?.audio} />;
   }
 
   return (

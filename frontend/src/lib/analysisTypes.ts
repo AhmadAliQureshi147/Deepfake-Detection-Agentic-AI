@@ -2,7 +2,33 @@
 
 import type { AgentReportApi } from "@/lib/explainNarrative";
 
+type AudioVerdict = "Genuine" | "Synthetic" | "Inconclusive";
+
+export type AudioResponse = {
+  media_type: "audio";
+  filename: string;
+  sha256: string;
+  duration_ms: number;
+  investigation_ms: number;
+  verdict: AudioVerdict;
+  confidence: "Limited" | "Moderate" | "High";
+  needs_human_review: boolean;
+  summary: string;
+  contradictions: string[];
+  agents: AgentReportApi[];
+  segments: {
+    start_ms: number;
+    end_ms: number;
+    verdict: AudioVerdict;
+    score: number | null;
+  }[];
+  charts: Record<string, string>;
+};
+
+export type MediaResponse = AnalyzeResponse | AudioResponse;
+
 export type AnalyzeResponse = {
+  media_type?: "image";
   label: string;
   label_index: number;
   confidence_percent: number;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnalyzeResponse } from "@/lib/analysisTypes";
+import type { MediaResponse } from "@/lib/analysisTypes";
 import { apiBase } from "@/lib/apiBase";
 import { copy } from "@/lib/copy";
 import {
@@ -18,6 +18,11 @@ const PROGRESS_STEPS = [
   "Evidence Fusion Agent + building your report…",
 ] as const;
 
+const AUDIO_EXTENSIONS = [".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm"];
+function isAudioFile(file: File) {
+  return AUDIO_EXTENSIONS.some(ext => file.name.toLowerCase().endsWith(ext));
+}
+const AUDIO_STEPS = ["Sending audio to the analysis service…", "Waiting for audio evidence and the final report…"];
 const ANALYZE_ENDPOINT = "/api/analyze";
 const STEP_INTERVAL_MS = 45_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -49,7 +54,9 @@ export function UploadWorkspace() {
   const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stepIndexRef = useRef(0);
   const startedAtRef = useRef(0);
-  const runIdRef = useRef<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isAudio = !!file && isAudioFile(file);
+  const [checking, setChecking] = useState(false);
 
   const appendLog = useCallback((line: string) => {
     setLogLines((prev) => [...prev, `[${nowStamp()}] ${line}`]);
@@ -81,20 +88,51 @@ export function UploadWorkspace() {
     return () => clearInterval(tick);
   }, [loading]);
 
-  const onPick = useCallback(
-    (f: File | null) => {
-      setFile(f);
-      setError(null);
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        setPreviewUrl(null);
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  function onPick(f: File | null) {
+    const audio = !!f && isAudioFile(f);
+    let message = null;
+    if (f && ((!audio && !/\.(jpe?g|png)$/i.test(f.name)) ||
+      (f.type.startsWith("video/") && !/\.webm$/i.test(f.name)))) {
+      message = "Choose a supported image or audio file. Video is not supported.";
+    } else if (f && audio && f.size > 15 * 1024 * 1024) {
+      message = "Audio must be 15 MiB or smaller.";
+    }
+    if (message) f = null;
+    if (!f && inputRef.current) inputRef.current.value = "";
+    setChecking(!!f && audio);
+    setLogLines([]);
+    setFile(f);
+    setPreviewUrl(f ? URL.createObjectURL(f) : null);
+    setError(message);
+  }
+
+  useEffect(() => {
+    if (!previewUrl || !isAudio) return;
+    // Browsers often identify audio-only WebM as video/webm. Check for a visual track.
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    const done = () => setChecking(false);
+    probe.onloadedmetadata = () => {
+      if (probe.videoWidth || probe.videoHeight || (Number.isFinite(probe.duration) && probe.duration > 300)) {
+        onPick(null);
+        setError(probe.videoWidth || probe.videoHeight ? "Video is not supported." : "Audio must be 5 minutes or shorter.");
       }
-      if (f) {
-        setPreviewUrl(URL.createObjectURL(f));
-      }
-    },
-    [previewUrl],
-  );
+      done();
+    };
+    // Unsupported codecs and unknown durations are validated by the server.
+    probe.onerror = done;
+    probe.src = previewUrl;
+    const timeout = setTimeout(done, 4000);
+    return () => {
+      clearTimeout(timeout);
+      probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute("src");
+    };
+  }, [previewUrl, isAudio]);
 
   const analyze = useCallback(async () => {
     if (!file) {
@@ -108,15 +146,15 @@ export function UploadWorkspace() {
     clearTimers();
 
     const runId = beginAnalysisSession();
-    runIdRef.current = runId;
+    const steps = isAudio ? AUDIO_STEPS : PROGRESS_STEPS;
     startedAtRef.current = Date.now();
     stepIndexRef.current = 0;
-    appendLog(PROGRESS_STEPS[0]);
+    appendLog(steps[0]);
 
     stepTimerRef.current = setInterval(() => {
-      if (stepIndexRef.current < PROGRESS_STEPS.length - 1) {
+      if (stepIndexRef.current < steps.length - 1) {
         stepIndexRef.current += 1;
-        appendLog(PROGRESS_STEPS[stepIndexRef.current]!);
+        appendLog(steps[stepIndexRef.current]!);
       }
     }, STEP_INTERVAL_MS);
 
@@ -132,16 +170,19 @@ export function UploadWorkspace() {
       const url = `${apiBase()}${ANALYZE_ENDPOINT}`;
       const res = await fetch(url, { method: "POST", body: fd });
       if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || res.statusText);
+        const body = await res.json().catch(() => null);
+        const message = typeof body?.detail === "string" ? body.detail : `Analysis failed (${res.status} ${res.statusText}).`;
+        setError(message);
+        appendLog(message);
+        return;
       }
-      const data = (await res.json()) as AnalyzeResponse;
+      const data = (await res.json()) as MediaResponse;
       clearTimers();
       appendLog(
         `Analysis finished in ${formatElapsed(Date.now() - startedAtRef.current)}.`,
       );
 
-      const meta = await fileToStoredMeta(file);
+      const meta = data.media_type === "audio" ? { fileName: file.name, audio: file } : await fileToStoredMeta(file);
       const saved = await saveAnalysisSession(runId, data, meta);
       if (!saved.resultStored) {
         throw new Error(`__storage__:${copy.errors.sessionStoreFailed}`);
@@ -176,9 +217,10 @@ export function UploadWorkspace() {
           : `Request failed (${detail}). See message above.`,
       );
     } finally {
+      clearTimers();
       setLoading(false);
     }
-  }, [appendLog, clearTimers, file]);
+  }, [appendLog, clearTimers, file, isAudio]);
 
   return (
     <div className="relative flex flex-col gap-10">
@@ -206,10 +248,6 @@ export function UploadWorkspace() {
 
       <section className="space-y-6">
         <div className="space-y-5 rounded-2xl border border-white/10 bg-slate-900/50 p-6 shadow-2xl shadow-indigo-950/40 ring-1 ring-white/5 backdrop-blur-sm md:p-8">
-          <p className="text-[11px] text-slate-500">
-            Upload an image, then open the full report on the next page when
-            analysis completes.
-          </p>
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
             <span className="h-2 w-2 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)]" />
             {copy.upload.label}
@@ -220,20 +258,27 @@ export function UploadWorkspace() {
           <input
             id="file-input"
             type="file"
-            accept="image/jpeg,image/png,image/jpg"
+            ref={inputRef}
+            accept={["image/jpeg", "image/png", ...AUDIO_EXTENSIONS].join(",")}
             disabled={loading}
             onChange={(e) => onPick(e.target.files?.[0] ?? null)}
             className="block w-full rounded-xl border border-dashed border-white/15 bg-slate-950/50 px-4 py-8 text-sm text-slate-300 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white file:shadow-lg file:transition hover:file:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           />
-          <p className="text-xs leading-relaxed text-slate-500">
+          <p className="text-xs leading-relaxed text-slate-400">
             {copy.upload.hint}
           </p>
+          <p className="rounded-xl border border-indigo-400/20 bg-indigo-500/10 p-3 text-sm text-indigo-100">
+            Audio may be sent to a configured external detection service, and derived metrics may be sent to a language model (LLM). The recording is stored in this browser for playback.
+          </p>
+          {previewUrl && isAudio && (
+            <audio key={previewUrl} controls preload="metadata" src={previewUrl} className="w-full" />
+          )}
 
           <div className="flex flex-wrap gap-3 pt-1">
             <button
               type="button"
               onClick={() => void analyze()}
-              disabled={loading}
+              disabled={loading || checking}
               className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-900/40 transition hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? copy.upload.busy : copy.upload.analyze}
@@ -241,17 +286,14 @@ export function UploadWorkspace() {
             <button
               type="button"
               disabled={loading}
-              onClick={() => {
-                onPick(null);
-                setLogLines([]);
-              }}
+              onClick={() => onPick(null)}
               className="rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {copy.upload.clear}
             </button>
           </div>
 
-          {previewUrl ? (
+          {previewUrl && !isAudio ? (
             <div className="relative overflow-hidden rounded-xl border border-white/10 bg-slate-950/40 ring-1 ring-white/5">
               <img
                 src={previewUrl}
@@ -298,7 +340,7 @@ export function UploadWorkspace() {
                 aria-hidden
               />
               <p className="text-sm font-semibold text-white">
-                {copy.upload.processingTitle}
+                Processing your audio
               </p>
               <p className="font-mono text-xs text-indigo-200/90">
                 {formatElapsed(elapsedMs)} elapsed

@@ -1,4 +1,6 @@
 import { jsPDF } from "jspdf";
+import type { AudioResponse } from "./analysisTypes";
+import { audioCaution, audioWarnings, segmentLabel, timestamp } from "./audioReport";
 
 import { buildExplainSections, type AnalyzeResultForExplain } from "./explainNarrative";
 import { copy } from "./copy";
@@ -365,6 +367,51 @@ function drawFooter(doc: jsPDF, pageW: number, pageH: number) {
     14,
     pageH - 9,
   );
+}
+
+export function buildAudioPdfDoc(result: AudioResponse): jsPDF {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+  let y = drawReportHeader(doc, w, result.filename);
+
+  function text(value: string, bold = false) {
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(bold ? 11 : 9);
+    for (const line of doc.splitTextToSize(sanitizePdfText(value), w - 28)) {
+      y = ensureSpace(doc, y, bold ? 12 : 5, w, h);
+      doc.setFont("helvetica", bold ? "bold" : "normal");
+      doc.setFontSize(bold ? 11 : 9);
+      doc.text(line, 14, y);
+      y += 5;
+    }
+    y += 1;
+  }
+
+  text(`GUARD Audio: ${result.verdict} - ${result.confidence} confidence`, true);
+  text(`Duration: ${timestamp(result.duration_ms)} | Analysis: ${result.investigation_ms} ms`);
+  text(`SHA-256: ${result.sha256}`);
+  text(result.summary);
+  for (const warning of audioWarnings(result)) text(`Warning: ${warning}`);
+  text(audioCaution);
+  for (const [title, png] of Object.entries(result.charts)) {
+    y = addImageBlockFitted(doc, title, png, "PNG", 14, y, w - 28, 80, w, h);
+  }
+  if (result.segments.length) text("Audio segments", true);
+  for (const segment of result.segments) text(segmentLabel(segment));
+  for (const agent of result.agents) {
+    y += 3;
+    text(`${agent.name} - ${agent.status}${agent.score == null ? "" : ` | Score ${agent.score}`}`, true);
+    text(agent.summary);
+    if (agent.error) text(`Error: ${agent.error}`);
+    for (const finding of agent.findings) text(`Finding: ${finding}`);
+    for (const limit of agent.limitations) text(`Limitation: ${limit}`);
+  }
+  for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+    doc.setPage(page);
+    drawFooter(doc, w, h);
+  }
+  return doc;
 }
 
 export function buildAnalysisPdfDoc(input: AnalysisPdfInput): jsPDF {

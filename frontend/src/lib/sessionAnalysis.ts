@@ -1,4 +1,4 @@
-import type { AnalyzeResponse } from "@/lib/analysisTypes";
+import type { MediaResponse } from "@/lib/analysisTypes";
 
 const KEY_ACTIVE_RUN = "ida_analysis_v2_active_run";
 const KEY_META_PREFIX = "ida_analysis_v2_meta_";
@@ -10,6 +10,7 @@ const GLOBAL_MEMORY_KEY = "__ida_analysis_memory_runs__";
 
 export type StoredAnalysisMeta = {
   fileName: string;
+  audio?: Blob;
   previewBase64?: string;
   previewMime?: "JPEG" | "PNG";
   imageSha256?: string;
@@ -18,7 +19,7 @@ export type StoredAnalysisMeta = {
 };
 
 type RunRecord = {
-  result: AnalyzeResponse;
+  result: MediaResponse;
   meta: StoredAnalysisMeta;
 };
 
@@ -95,6 +96,7 @@ async function idbPut(runId: string, record: RunRecord): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, "readwrite");
     tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write aborted"));
     tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
     tx.objectStore(IDB_STORE).put(record, runId);
   });
@@ -134,7 +136,7 @@ function tryLoadSessionStorageSlim(runId: string): RunRecord | null {
   try {
     const raw = sessionStorage.getItem(slimResultKey(runId));
     if (!raw) return null;
-    const result = JSON.parse(raw) as AnalyzeResponse;
+    const result = JSON.parse(raw) as MediaResponse;
     const metaRaw = sessionStorage.getItem(metaKey(runId));
     const meta = metaRaw
       ? (JSON.parse(metaRaw) as StoredAnalysisMeta)
@@ -167,7 +169,7 @@ export function beginAnalysisSession(): string {
 
 export async function saveAnalysisSession(
   runId: string,
-  result: AnalyzeResponse,
+  result: MediaResponse,
   meta: StoredAnalysisMeta,
 ): Promise<{
   ok: boolean;
@@ -178,7 +180,7 @@ export async function saveAnalysisSession(
   const payload: StoredAnalysisMeta = {
     ...meta,
     runId,
-    imageSha256: result.image_sha256 ?? meta.imageSha256,
+    imageSha256: result.media_type === "audio" ? undefined : result.image_sha256 ?? meta.imageSha256,
     analyzedAt: new Date().toISOString(),
   };
   const record: RunRecord = { result, meta: payload };
@@ -198,7 +200,7 @@ export async function saveAnalysisSession(
     try {
       sessionStorage.setItem(
         slimResultKey(runId),
-        JSON.stringify(stripHeavyPayload(result)),
+        JSON.stringify(stripHeavyPayload(result.media_type === "audio" ? { ...result, charts: {} } : result)),
       );
       slimStored = true;
     } catch {
@@ -215,7 +217,8 @@ export async function saveAnalysisSession(
     metaStored = false;
   }
 
-  const resultStored = idbStored || slimStored || memoryRuns().has(runId);
+  // Full navigation discards the in-memory cache.
+  const resultStored = idbStored || slimStored;
   return {
     ok: resultStored && (metaStored || idbStored || slimStored),
     resultStored,
@@ -228,7 +231,7 @@ export async function loadAnalysisSession(
   runId?: string | null,
   options?: { retries?: number; delayMs?: number },
 ): Promise<{
-  result: AnalyzeResponse | null;
+  result: MediaResponse | null;
   meta: StoredAnalysisMeta | null;
   mismatch: boolean;
   imagesMissing: boolean;
@@ -273,9 +276,7 @@ export async function loadAnalysisSession(
   }
 
   const { result, meta } = record;
-  const resultSha = result.image_sha256?.toLowerCase();
-  const metaSha = meta?.imageSha256?.toLowerCase();
-  const mismatch = Boolean(resultSha && metaSha && resultSha !== metaSha);
+  const mismatch = !sessionMatchesResult(meta, result);
 
   return { result, meta, mismatch, imagesMissing };
 }
@@ -331,8 +332,9 @@ export function fileToStoredMeta(file: File): Promise<StoredAnalysisMeta> {
 
 export function sessionMatchesResult(
   meta: StoredAnalysisMeta | null,
-  result: AnalyzeResponse,
+  result: MediaResponse,
 ): boolean {
+  if (result.media_type === "audio") return true;
   if (!meta?.imageSha256 || !result.image_sha256) return true;
   return meta.imageSha256.toLowerCase() === result.image_sha256.toLowerCase();
 }

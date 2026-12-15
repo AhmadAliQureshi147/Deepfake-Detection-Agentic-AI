@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Inter } from "next/font/google";
+import { copy } from "@/lib/copy";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -12,8 +13,8 @@ body{margin:0;min-height:100vh;background-color:#020617;color:#f1f5f9;-webkit-fo
 `;
 
 export const metadata = {
-  title: "Image Deepfake Detection",
-  description: "Upload an image to estimate synthetic vs authentic content with optional attention maps.",
+  title: copy.meta.title,
+  description: copy.meta.subtitle,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
