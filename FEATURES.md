@@ -17,6 +17,32 @@ This document describes what **GUARD** (Generative-media Unified Analysis & Risk
 
 The UI shows **10 evidence rows**: 7 specialist checks, fusion, orchestration, and written summary.
 
+A speech file uses a separate crew in `api/audio/`. It does not run the image tools.
+
+---
+
+## Recorded speech
+
+`api/main.py` sends non-image uploads to `investigate_audio`. PyAV decodes one audio track to 16 kHz mono. Limits are 15 MiB and 0.1–300 seconds.
+
+| ID | UI name | What it does |
+|----|---------|--------------|
+| `manager` | AI Forensics Orchestrator Agent | Orders the checks. CrewAI may reorder them when OpenAI is configured |
+| `local` | Local Audio Deepfake Detection Agent | Runs the Pellav3 CLI once and reads one `p_fake` for the whole clip |
+| `cloud` | Cloud Audio Verification Agent | Sends the original file to Modulate when `MODULATE_API_KEY` is set and reads timestamped frames |
+| `metadata` | Audio Integrity and Metadata Agent | Container, codec, duration, and software tags |
+| `quality` | Acoustic Quality and Enhancement Agent | Noise, bandwidth, codec hints, and whether the clip is reliable enough to score |
+| `spectral` | Spectral Forensics Agent | Spectrogram cues |
+| `temporal` | Temporal Analysis Agent | Energy over time |
+| `prosody` | Prosodic Analysis Agent | Pitch movement on active speech |
+| `segments` | Segment Localisation Agent | Timeline. Cloud frames are used when Pellav3 is whole-clip only |
+| `splicing` | Audio Splicing Detection Agent | Abrupt join cues. These are review hints |
+| `fusion` | Evidence Fusion Agent | Signed votes. Cloud weight is 1.25 times the local weight. A weak margin, conflict, or missing detector returns **Inconclusive** |
+| `reasoning` | LLM Forensic Reasoning Agent | Explains derived findings. It does not change the verdict |
+| `writer` | Forensic Report Writer Agent | Short written summary |
+
+Acoustic checks never label a file Genuine or Synthetic by themselves. Verdicts are **Genuine**, **Synthetic**, or **Inconclusive**. The report UI is `frontend/src/components/AudioReport.tsx`.
+
 ---
 
 ## Investigation flow
@@ -306,7 +332,11 @@ Image Deepfake Detection/
 
 | Variable | Purpose |
 |----------|---------|
-| `OPENAI_API_KEY` | Required for full `/api/analyze` (CrewAI) |
+| `OPENAI_API_KEY` | Required for an image report. Optional for the audio wording |
+| `MODULATE_API_KEY` | Cloud audio frames. The original recording is uploaded |
+| `AUDIO_LOCAL_MODEL` | `pellav3` by default. `spectra` is the smaller ONNX fallback |
+| `PELLAV3_SCRIPT` / `PELLAV3_PYTHON` | Pellav3 CLI and the `.venv-audio` interpreter |
+| `HF_TOKEN` | Download access for the gated Pellav3 weights |
 | `OPENAI_MODEL` | e.g. `gpt-4o-mini` |
 | `SIGHTENGINE_API_USER` / `SECRET` | Sightengine Agent |
 | `MODEL_WEIGHTS_PATH` / `MODEL_REPO_ID` | Detector weights |

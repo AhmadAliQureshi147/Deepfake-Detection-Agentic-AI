@@ -1,6 +1,6 @@
 # GUARD — Deepfake Detection with Agentic AI
 
-**GUARD** (Generative-media Unified Analysis & Risk Detection) screens images and recorded speech. The original image workflow is documented below.
+**GUARD** (Generative-media Unified Analysis & Risk Detection) screens a photograph or a speech recording from one upload page. The file bytes choose the image crew or the audio crew. Video is rejected.
 
 ## Image and audio together
 
@@ -39,6 +39,7 @@ Review the publisher's terms and request access. Allow space for 6.2 GB of weigh
 ```bash
 python3 -m venv "$HOME/pella-venv"
 source "$HOME/pella-venv/bin/activate"
+python -m pip install torch torchaudio
 python -m pip install -r api/audio/requirements-local.txt
 huggingface-cli login
 huggingface-cli download Sadanie/pellav3-audio-deepfake-detector pellav3_infer.py --local-dir "$HOME/guard-models"
@@ -91,50 +92,52 @@ Offline tests (with `httpx` installed): `python -m unittest api.audio.test_runne
 
 ## Highlights
 
-- **Multi-agent pipeline** — local TensorFlow model, metadata, OCR, visual forensics, face analysis, image quality, Sightengine, and deterministic evidence fusion
-- **Crew Manager Agent** — OpenAI-powered supervisor coordinates specialists and produces a final narrative verdict
-- **Rich forensic report** — verdict, confidence, agent cards, heatmaps, ELA/noise maps, face overlays, and PDF export
-- **Image and audio upload** — one page routes each file to its own agent crew
-- **Windows** — `run.bat` installs both environments and the detectors
-- **Benchmarked** — FakeClue mini-dataset results in `comparison_metrics_new.xlsx` (see [BENCHMARK.md](BENCHMARK.md))
+- **One upload** — JPG or PNG runs the image crew; WAV, MP3, FLAC, Ogg/Opus, M4A, AAC, or audio-only WebM runs the 13-role audio crew
+- **Image crew** — EfficientNetB7, metadata, OCR, visual forensics, face analysis, image quality, optional Sightengine, then deterministic fusion
+- **Audio crew** — Pellav3, optional Modulate timestamps, metadata, acoustic quality, spectrum, timing, prosody, segments, and splicing cues, then deterministic fusion
+- **Written report** — CrewAI with `gpt-4o-mini` explains the checks. Fusion owns the verdict. Each report exports to PDF
+- **Windows** — `run.bat` installs both environments and both detectors
+- **Image benchmark** — FakeClue mini-dataset results in `comparison_metrics_new.xlsx` (see [BENCHMARK.md](BENCHMARK.md)). That set does not measure audio accuracy
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────┐     ┌──────────────────┐     ┌─────────────────────────────┐
-│  Next.js UI     │────▶│  FastAPI         │────▶│  Evidence agents (parallel) │
-│  :3000          │     │  :8000           │     │  local / Sightengine / EXIF │
-│  upload/report  │◀────│  POST /api/analyze│     │  OCR / visual / face / quality│
-│  PDF export     │     │                  │     └──────────────┬──────────────┘
-└─────────────────┘     └──────────────────┘                    │
-                                                          ┌─────▼─────┐
-                                                          │  Fusion   │
-                                                          │ (verdict) │
-                                                          └─────┬─────┘
-                                                          ┌─────▼─────┐
-                                                          │  CrewAI   │
-                                                          │  manager  │
-                                                          └───────────┘
+┌─────────────────┐     ┌──────────────────┐
+│  Next.js UI     │────▶│  FastAPI :8000   │
+│  :3000          │     │  POST /api/analyze│
+│  image or audio │◀────│  route by bytes  │
+└─────────────────┘     └────────┬─────────┘
+                                 │
+              ┌──────────────────┴──────────────────┐
+              ▼                                     ▼
+   Image crew (7 checks)                 Audio crew (13 roles)
+   EfficientNetB7 + forensics            Pellav3 + Modulate + acoustics
+              │                                     │
+              ▼                                     ▼
+        fuse_evidence()                    signed-vote fusion
+              └──────────────────┬──────────────────┘
+                                 ▼
+                    CrewAI narrative when OpenAI is set
+                                 ▼
+                         report + PDF
 ```
 
 | Layer | Technology | Role |
 |-------|------------|------|
-| Frontend | Next.js 14, React, Tailwind | Upload UI, results report, forensic gallery, PDF |
-| API | FastAPI, Uvicorn | Image intake, async investigation |
-| Evidence | Python, TensorFlow, OpenCV, Tesseract, ExifTool | Deterministic forensic checks |
-| Fusion | Pure Python | Weighted scores → verdict + risk |
-| Orchestration | CrewAI + OpenAI | Supervisor narrative + explain sections |
-| Model | EfficientNetB7 + attention | 128×128 Fake/Real classifier + Grad-CAM |
+| Frontend | Next.js 14, React, Tailwind | One upload, image report or audio report, PDF |
+| API | FastAPI, Uvicorn | Routes JPEG/PNG to the image crew and speech files to the audio crew |
+| Image evidence | TensorFlow, OpenCV, Tesseract, ExifTool | Seven deterministic checks |
+| Audio evidence | PyAV, Pellav3 CLI, Modulate, NumPy | Thirteen roles; acoustics never decide authenticity alone |
+| Fusion | Pure Python | Each crew has its own verdict math |
+| Narrative | CrewAI + OpenAI | Explains findings. It does not replace fusion |
+| Image model | EfficientNetB7 + attention | 128×128 Fake/Real classifier + Grad-CAM |
+| Audio model | Pellav3 in `.venv-audio` | Whole-clip `p_fake`; cloud frames supply the timeline |
 
-**Investigation flow**
+**Image flow:** SHA-256, seven tools in parallel, `fuse_evidence()`, then the CrewAI narrative.
 
-1. Upload image → SHA-256 + working copy  
-2. Seven evidence tools run in parallel  
-3. `fuse_evidence()` computes synthetic + face scores and verdict  
-4. CrewAI manager writes supervision narrative (OpenAI)  
-5. UI shows report; optional PDF download  
+**Audio flow:** decode to 16 kHz mono, acoustic and detector checks, signed-vote fusion, then an optional CrewAI explanation. Pellav3 covers the whole clip. When Modulate returns frames, the timeline uses those frames.
 
 Full design: **[ARCHITECTURE.md](ARCHITECTURE.md)**  
 Agent scoring details: **[FEATURES.md](FEATURES.md)**
@@ -157,8 +160,9 @@ Deepfake-Detection-Agentic-AI/
 ├── requirements.txt          # Points to api/requirements.txt
 │
 ├── api/                      # FastAPI backend
-│   ├── main.py               # POST /api/analyze, health, meta
-│   ├── requirements.txt      # Python dependencies
+│   ├── main.py               # POST /api/analyze routes image or audio
+│   ├── requirements.txt      # Image API dependencies, including PyAV
+│   ├── audio/                # Speech intake, 13 roles, fusion, Pellav3 CLI
 │   ├── services/             # Grad-CAM, calibration
 │   └── agentic/
 │       ├── runner.py         # Investigation orchestration
@@ -179,18 +183,19 @@ Deepfake-Detection-Agentic-AI/
 │
 ├── frontend/                 # Next.js web UI
 │   ├── src/app/              # Pages (/, /results)
-│   ├── src/components/       # Upload, report, agent cards
-│   └── src/lib/              # PDF, session, shared report text
+│   ├── src/components/       # Upload, image report, AudioReport
+│   └── src/lib/              # PDF, session, image and audio report text
 │
 ├── src/                      # Shared ML / preprocessing
 │   ├── model/                # EfficientNetB7 architecture + loader
 │   └── preprocessing/        # 128×128 training-matched pipeline
 │
 ├── models/
-│   ├── best_model_effatt.h5  # Detector weights (~744 MB, Git LFS)
-│   └── face_detection_yunet_2023mar.onnx
+│   ├── best_model_effatt.h5  # Image detector (~744 MB, Git LFS)
+│   ├── face_detection_yunet_2023mar.onnx
+│   └── audio/                # Pellav3 files from run.bat (not committed)
 │
-├── scripts/                  # Install, verify, benchmark
+├── scripts/                  # Install, verify, benchmark, Windows model download
 │   ├── install-analysis-deps-ubuntu.sh
 │   ├── install-node-ubuntu.sh
 │   ├── verify-local-model.py
@@ -239,7 +244,7 @@ chmod +x setup.sh start.sh scripts/*.sh
 ./setup.sh --fresh
 ```
 
-`setup.sh` installs system packages (exiftool, tesseract, ImageMagick, Node if needed), creates `.venv`, and installs npm + Python packages.
+`setup.sh` installs the image stack: system packages, `.venv`, and npm packages. Speech screening also needs `ffmpeg` and the separate Pellav3 environment in [Recorded speech on Linux](#recorded-speech-on-linux).
 
 Then [configure API keys](#configure-api-keys) and [run](#run-the-project).
 
@@ -312,7 +317,7 @@ MODEL_FILENAME=best_model_effatt.h5
 
 | Variable | Required | Purpose |
 |----------|----------|---------|
-| `OPENAI_API_KEY` | Yes | CrewAI manager + report writer |
+| `OPENAI_API_KEY` | Required for an image report; optional for audio wording | CrewAI narrative. Audio fusion still runs without it |
 | `FORCE_CPU_INFERENCE` | Recommended | Avoids CUDA errors on most PCs |
 | `SIGHTENGINE_*` | No | Online image AI / deepfake second opinion |
 | `HF_TOKEN` | For the Pellav3 download | Hugging Face access after you accept the model terms |
@@ -324,20 +329,20 @@ MODEL_FILENAME=best_model_effatt.h5
 
 ## Run the project
 
-**Linux / Windows (same command):**
+**Windows:** double-click `run.bat`. It starts the API and the page after install.
+
+**Linux:**
 
 ```bash
 npm start
 ```
 
-This starts:
+Both open:
 
 - API → http://127.0.0.1:8000  
 - Web UI → http://127.0.0.1:3000  
 
-Open the UI, upload a **JPG or PNG**, click **Analyze**.
-
-Typical full run: **4–7 minutes** on CPU.
+Upload a JPG, PNG, or speech file and click **Analyze**. An image run is often **4–7 minutes** on CPU. A Pellav3 speech run depends on whether the RTX 4050 can hold the 6.2 GB weights.
 
 ### Stop
 
@@ -361,16 +366,17 @@ python scripts\verify-local-model.py path\to\test.jpg
 
 | File | Size | Purpose |
 |------|------|---------|
-| `models/best_model_effatt.h5` | ~744 MB (Git LFS) | Main deepfake detector |
+| `models/best_model_effatt.h5` | ~744 MB (Git LFS) | Image detector |
 | `models/face_detection_yunet_2023mar.onnx` | ~228 KB | Face region analysis |
+| `models/audio/pellav3_detector.pt` | ~6.2 GB, downloaded by `run.bat` | Local speech detector. Not stored in git |
 
-If the `.h5` is missing after clone:
+If the image `.h5` is missing after clone:
 
 ```bash
 git lfs pull
 ```
 
-Or let `setup.sh` download it via Hugging Face (`MODEL_REPO_ID` in `.env`).
+On Windows, `run.bat` downloads the image file and, when `HF_TOKEN` is set, the Pellav3 script and weights.
 
 ---
 
@@ -380,7 +386,7 @@ Or let `setup.sh` download it via Hugging Face (`MODEL_REPO_ID` in `.env`).
 |----------|--------|-------------|
 | `/health` | GET | API + model load status |
 | `/api/meta` | GET | Model metadata |
-| `/api/analyze` | POST | Full agentic investigation (multipart image) |
+| `/api/analyze` | POST | Image or audio investigation. Field name: `file` |
 
 ---
 

@@ -130,7 +130,8 @@ UI merges `visual_forensics` + `face_region` into one **Noise and Sharpness Anal
 All runtime options live in `.env` (see `.env.example`):
 
 - `OPENAI_API_KEY`, `OPENAI_MODEL` — CrewAI
-- `SIGHTENGINE_API_*` — optional cloud agent
+- `MODULATE_API_KEY`, `AUDIO_LOCAL_MODEL`, `PELLAV3_SCRIPT`, `PELLAV3_PYTHON` — speech crew
+- `SIGHTENGINE_API_*` — optional image cloud agent
 - `MODEL_REPO_ID` / `MODEL_WEIGHTS_PATH` — detector weights
 - `FORCE_CPU_INFERENCE` — portable TensorFlow CPU mode
 - `AGENTIC_W_*` — fusion weight tuning
@@ -144,3 +145,25 @@ All runtime options live in `.env` (see `.env.example`):
 - **Fresh install:** `./setup.sh --fresh` removes copied `.venv` / `node_modules` and rebuilds on a new machine.
 
 See [README.md](README.md) for install steps and [FEATURES.md](FEATURES.md) for scoring details.
+
+---
+
+## Audio path
+
+The same `POST /api/analyze` reads the file magic. JPEG, PNG, and WebP stay on the image path above. A speech container goes to `api/audio/runner.py`.
+
+```mermaid
+flowchart LR
+    Upload[Upload] --> Route{File bytes}
+    Route -->|Image| ImageCrew[Image crew]
+    Route -->|Speech| Decode[PyAV 16 kHz mono]
+    Decode --> Acoustics[Metadata quality spectrum timing prosody splicing]
+    Decode --> Pellav3[Pellav3 whole clip]
+    Decode --> Modulate[Modulate frames when keyed]
+    Acoustics --> AudioFusion[Signed-vote fusion]
+    Pellav3 --> AudioFusion
+    Modulate --> AudioFusion
+    AudioFusion --> Report[Audio report and PDF]
+```
+
+Pellav3 runs in `.venv-audio` through the publisher CLI. The image API process does not import that PyTorch stack. Modulate timestamps draw the timeline when they exist. The combined verdict still includes the Pellav3 vote. Missing detectors, disagreement, or unreliable audio quality return **Inconclusive** and ask for a person to review the file.

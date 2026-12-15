@@ -35,7 +35,7 @@ export const copy = {
   results: {
     title: "Detection",
     tabHint: "Flow: detection (above) → maps → how to read.",
-    emptyHint: "Upload an image and choose Analyze. When the run finishes, you will be taken to the full report.",
+    emptyHint: "Upload an image or a speech recording and choose Analyze. When the run finishes, you will be taken to the full report.",
     fake: "Likely synthetic / AI-generated",
     real: "Likely authentic photograph",
     confidence: "Confidence (predicted class)",
@@ -58,7 +58,7 @@ export const copy = {
     contradictionsTitle: "Conflicting signals",
     humanReviewTitle: "Human review recommended",
     humanReviewBody:
-      "Checks did not all agree, or evidence was thin. Use the verdict as a starting point and have a person verify the image.",
+      "Checks did not all agree, or evidence was thin. Use the verdict as a starting point and have a person verify the file.",
     qualityLimitedTitle: "Confidence limited by image quality",
     qualityLimitedBody:
       "This file is small or heavily compressed. Scores are shown for screening but should not be treated as definite proof—use a sharper original if you can.",
