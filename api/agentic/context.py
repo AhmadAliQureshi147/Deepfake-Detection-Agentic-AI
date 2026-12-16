@@ -50,6 +50,7 @@ class AgenticSettings:
 
     openai_api_key: Optional[str] = None
     openai_model: str = "gpt-4o-mini"
+    openai_base_url: Optional[str] = None
     sightengine_user: Optional[str] = None
     sightengine_secret: Optional[str] = None
     timeout_seconds: int = 60
@@ -80,6 +81,7 @@ class AgenticSettings:
         return cls(
             openai_api_key=os.environ.get("OPENAI_API_KEY") or None,
             openai_model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            openai_base_url=(os.environ.get("OPENAI_BASE_URL") or "").strip() or None,
             sightengine_user=os.environ.get("SIGHTENGINE_API_USER") or None,
             sightengine_secret=os.environ.get("SIGHTENGINE_API_SECRET") or None,
             timeout_seconds=_i("AGENTIC_TIMEOUT_SECONDS", 60),

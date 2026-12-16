@@ -7,6 +7,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 UNKNOWN = "Inconclusive"
+# Modulate, the cloud API, counts three times the on-PC model.
+CLOUD_WEIGHT = 3.0
 
 
 def _vote(frames, start, end):
@@ -19,42 +21,92 @@ def _vote(frames, start, end):
     return sum(values) / len(values) if values else None
 
 
+def _keep_boundaries(boundaries, duration):
+    # Detector windows rarely share edges. Cuts shorter than 250 ms are grid
+    # artifacts, not separate passages of speech.
+    times = sorted(boundaries)
+    kept = [times[0]]
+    for mark in times[1:-1]:
+        if mark - kept[-1] >= 250:
+            kept.append(mark)
+    if duration - kept[-1] >= 250:
+        kept.append(duration)
+    else:
+        kept[-1] = duration
+    return kept
+
+
+def _merge_same(segments):
+    merged = []
+    for segment in segments:
+        if merged and merged[-1]["verdict"] == segment["verdict"]:
+            previous = merged[-1]
+            left = previous["end_ms"] - previous["start_ms"]
+            right = segment["end_ms"] - segment["start_ms"]
+            if previous["score"] is not None and segment["score"] is not None and left + right:
+                previous["score"] = round((previous["score"] * left + segment["score"] * right) / (left + right), 3)
+            elif segment["score"] is not None:
+                previous["score"] = segment["score"]
+            previous["end_ms"] = segment["end_ms"]
+        else:
+            merged.append(dict(segment))
+    return merged
+
+
 def fuse(local, cloud, duration, unreliable):
     boundaries = {0, duration}
     for frame in local + cloud:
-        boundaries.update(min(duration, frame[key]) for key in ("start_ms", "end_ms"))
-    times = sorted(boundaries)
+        boundaries.update(min(duration, max(0, frame[key])) for key in ("start_ms", "end_ms"))
     segments, warnings = [], []
-    conflict = False
-    for start, end in zip(times, times[1:]):
+    conflict_ms = 0
+    marks = _keep_boundaries(boundaries, duration)
+    for start, end in zip(marks, marks[1:]):
         a, b = _vote(local, start, end), _vote(cloud, start, end)
-        votes = [(v, w) for v, w in [(a, 1), (b, 1.25)] if v is not None]
+        votes = [(v, w) for v, w in [(a, 1.0), (b, CLOUD_WEIGHT)] if v is not None]
         score, label = None, UNKNOWN
         if votes and not unreliable and not (cloud and b is None):
-            margin = sum(v*w for v, w in votes) / sum(w for _, w in votes)
+            margin = sum(v * w for v, w in votes) / sum(w for _, w in votes)
             score = round((margin + 1) / 2, 3)  # directional index, not P(synthetic)
-            if a is not None and b is not None and a*b < 0:
-                conflict = True
-            elif abs(margin) >= .7:
+            # A weak opposite sign is not a dispute. Both sides must be decided.
+            if a is not None and b is not None and a * b < 0 and abs(a) >= 0.35 and abs(b) >= 0.35:
+                conflict_ms += end - start
+            # The heavier cloud vote can still name the passage.
+            if abs(margin) >= 0.45:
                 label = "Synthetic" if margin > 0 else "Genuine"
         segments.append(dict(start_ms=start, end_ms=end, verdict=label, score=score))
+    segments = _merge_same(segments)
 
-    if conflict:
-        warnings.append("Local and cloud detectors disagree on overlapping audio.")
+    scored = [s for s in segments if s["score"] is not None]
+    total = sum(s["end_ms"] - s["start_ms"] for s in scored)
+    weighted = (sum(s["score"] * (s["end_ms"] - s["start_ms"]) for s in scored) / total) if total else None
+    dispute = conflict_ms / duration if duration else 0
+    if conflict_ms:
+        warnings.append(
+            f"Local and cloud detectors disagree on {conflict_ms / 1000:.1f} s of overlapping audio."
+        )
     if unreliable:
         warnings.append("Insufficient reliable acoustic evidence.")
-    labels = {s["verdict"] for s in segments if s["score"] is not None}
-    if not labels and not unreliable:
+    if not scored and not unreliable:
         warnings.append("No usable detector results. Silence and missing checks are not genuine speech.")
+    labels = {s["verdict"] for s in scored}
     if {"Genuine", "Synthetic"} <= labels:
         warnings.append("Mixed findings: inspect the flagged intervals.")
-    if labels == {UNKNOWN} or (UNKNOWN in labels and not warnings):
-        warnings.append("Detector evidence is ambiguous.")
-    verdict = next(iter(labels)) if len(labels) == 1 and not warnings else UNKNOWN
+
+    verdict = UNKNOWN
+    if weighted is not None and not unreliable and dispute < 0.35:
+        if weighted <= 0.40:
+            verdict = "Genuine"
+        elif weighted >= 0.60:
+            verdict = "Synthetic"
+    if verdict == UNKNOWN and not any("ambiguous" in item or "No usable" in item for item in warnings):
+        if labels == {UNKNOWN} or UNKNOWN in labels or dispute >= 0.35:
+            warnings.append("Detector evidence is ambiguous across too much of the recording.")
     both = all(any(f["verdict"] != "no-content" for f in frames) for frames in (local, cloud))
-    confidence = "Moderate" if both and verdict != UNKNOWN else "Limited"
+    confidence = "Moderate" if both and verdict != UNKNOWN and dispute < 0.2 else "Limited"
     return dict(verdict=verdict, confidence=confidence, contradictions=warnings,
-                needs_human_review=confidence == "Limited", segments=segments)
+                needs_human_review=verdict == UNKNOWN or dispute >= 0.2 or confidence == "Limited",
+                weighted_score=None if weighted is None else round(weighted, 3),
+                segments=segments)
 
 
 def waveform(samples, segments):

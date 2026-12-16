@@ -19,11 +19,14 @@ def build_llm(settings) -> Optional[object]:
     try:
         from crewai import LLM  # type: ignore
 
-        return LLM(
-            model=f"openai/{settings.openai_model}",
-            api_key=settings.openai_api_key,
-            temperature=0.2,
-        )
+        kwargs = {
+            "model": f"openai/{settings.openai_model}",
+            "api_key": settings.openai_api_key,
+            "temperature": 0.2,
+        }
+        if getattr(settings, "openai_base_url", None):
+            kwargs["base_url"] = settings.openai_base_url
+        return LLM(**kwargs)
     except Exception:
         logger.exception("Could not build CrewAI LLM; falling back to deterministic mode.")
         return None

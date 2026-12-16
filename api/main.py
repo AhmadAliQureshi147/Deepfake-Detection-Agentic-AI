@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,7 @@ except ImportError:
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse, Response
 
 ROOT = Path(__file__).resolve().parent.parent
 _API_DIR = Path(__file__).resolve().parent
@@ -76,6 +78,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+UI_URL = os.environ.get("GUARD_UI_URL", "http://127.0.0.1:3000").rstrip("/")
+
+
+@app.get("/", include_in_schema=False)
+def open_app():
+    """The page lives on the Next.js server. This port only runs analysis."""
+    return RedirectResponse(UI_URL)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
 
 
 @app.get("/health")

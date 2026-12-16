@@ -31,6 +31,11 @@ frontend/.tmp-*.pdf
 .DS_Store
 Thumbs.db
 
+# Portable tools downloaded by run.bat on a new PC
+tools/ffmpeg/
+tools/node/
+tools/python/
+
 # Keras weights are tracked via Git LFS (models/best_model_effatt.h5).
 # Ignore accidental extra weight dumps:
 models/*.keras

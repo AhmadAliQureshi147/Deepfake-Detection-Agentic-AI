@@ -53,8 +53,15 @@ def _prioritize(role, instruction, context, choices):
         return None
     try:
         from crewai import Agent, Crew, LLM, Task
-        llm = LLM(model="openai/" + os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                  temperature=0, timeout=25)
+        llm_kwargs = {
+            "model": "openai/" + os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "api_key": os.getenv("OPENAI_API_KEY"),
+            "temperature": 0,
+            "timeout": 25,
+        }
+        if os.getenv("OPENAI_BASE_URL"):
+            llm_kwargs["base_url"] = os.getenv("OPENAI_BASE_URL")
+        llm = LLM(**llm_kwargs)
         agent = Agent(role=NAMES[role], goal=instruction, llm=llm, max_iter=2,
                       backstory="Audio forensics coordinator. Only use the supplied evidence.")
         task = Task(agent=agent, description=instruction + "\n" + json.dumps(context)
@@ -146,11 +153,15 @@ def _investigate(raw, filename):
              "quality": cards["quality"]["summary"], "edits": cards["splicing"]["summary"]}
     if result["contradictions"]:
         facts["review"] = " ".join(result["contradictions"])
+    lean = result.get("weighted_score")
+    lean_text = f" Duration-weighted index {lean:.2f} (0 genuine, 1 synthetic)." if lean is not None else ""
     if verdict == UNKNOWN:
-        explanation = "Evidence does not support a single reliable classification. " + " ".join(result["contradictions"])
+        explanation = "Evidence does not support a single reliable classification. " + " ".join(result["contradictions"]) + lean_text
     else:
-        explanation = f"All usable intervals favor {verdict.lower()} speech."
-        if result["confidence"] == "Limited":
+        explanation = f"The recording leans {verdict.lower()}." + lean_text
+        if result["contradictions"]:
+            explanation += " " + " ".join(result["contradictions"])
+        elif result["confidence"] == "Limited":
             explanation += " Only one detector supplied usable evidence; independent confirmation is missing."
     cards["fusion"] = _card("fusion", f"{verdict}. {explanation}", result["contradictions"],
                             limitations=["Segment scores are uncalibrated directional indices, not probabilities.",

@@ -1,4 +1,8 @@
-"""Download image and Pellav3 files, then record their Windows paths in .env."""
+"""Download the image detector and the local speech model, then record paths in .env.
+
+Spectra-AASIST3 is the default speech model: it is public and needs no token.
+Pellav3 is downloaded only when AUDIO_LOCAL_MODEL=pellav3 and HF_TOKEN is set.
+"""
 
 from __future__ import annotations
 
@@ -17,11 +21,16 @@ def load_env() -> None:
             continue
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
 IMAGE = ROOT / "models" / "best_model_effatt.h5"
 AUDIO_DIR = ROOT / "models" / "audio"
 SCRIPT = AUDIO_DIR / "pellav3_infer.py"
 WEIGHTS = AUDIO_DIR / "pellav3_detector.pt"
+ONNX = AUDIO_DIR / "spectra-aasist3.onnx"
 PYTHON = ROOT / ".venv-audio" / "Scripts" / "python.exe"
+SPECTRA_REPO = "lab260/Spectra-AASIST3"
+SPECTRA_FILE = "spectra-aasist3.onnx"
 
 
 def upsert(key: str, value: str) -> None:
@@ -57,29 +66,48 @@ def main() -> int:
     else:
         print(f"Image detector already present: {IMAGE}")
 
-    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    if SCRIPT.is_file() and WEIGHTS.is_file() and WEIGHTS.stat().st_size > 1_000_000_000:
-        print(f"Pellav3 already present: {WEIGHTS}")
-    elif not token:
-        print("HF_TOKEN is not set, so Pellav3 was not downloaded.")
-        print("Accept the model terms, create a Hugging Face token, then run:")
-        print("  set HF_TOKEN=your_token")
-        print("  run.bat")
-    else:
-        print("Downloading Pellav3 script and 6.2 GB weights. This needs about 15 GB free...")
-        for name in ("pellav3_infer.py", "pellav3_detector.pt", "config.json"):
-            hf_hub_download(
-                repo_id="Sadanie/pellav3-audio-deepfake-detector",
-                filename=name,
-                local_dir=AUDIO_DIR,
-                token=token,
-            )
+    choice = os.environ.get("AUDIO_LOCAL_MODEL", "spectra").strip().lower() or "spectra"
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
 
-    upsert("PELLAV3_SCRIPT", str(SCRIPT))
-    upsert("PELLAV3_PYTHON", str(PYTHON))
-    upsert("AUDIO_LOCAL_MODEL", "pellav3")
-    print("Recorded Pellav3 paths in .env")
+    if choice == "pellav3":
+        ready = SCRIPT.is_file() and WEIGHTS.is_file() and WEIGHTS.stat().st_size > 1_000_000_000
+        if ready:
+            print(f"Pellav3 already present: {WEIGHTS}")
+        elif not token:
+            print("HF_TOKEN is not set, so Pellav3 cannot be downloaded.")
+            print("Using public Spectra-AASIST3 instead.")
+            choice = "spectra"
+        else:
+            print("Downloading Pellav3 script and 6.2 GB weights. This needs about 15 GB free...")
+            for name in ("pellav3_infer.py", "pellav3_detector.pt", "config.json"):
+                hf_hub_download(
+                    repo_id="Sadanie/pellav3-audio-deepfake-detector",
+                    filename=name,
+                    local_dir=AUDIO_DIR,
+                    token=token,
+                )
+
+    if choice != "pellav3":
+        if ONNX.is_file() and ONNX.stat().st_size > 500_000_000:
+            print(f"Spectra-AASIST3 already present: {ONNX}")
+            onnx_path = ONNX
+        else:
+            print("Downloading Spectra-AASIST3 (~1.2 GB). No Hugging Face token is required...")
+            downloaded = hf_hub_download(
+                repo_id=SPECTRA_REPO,
+                filename=SPECTRA_FILE,
+                local_dir=AUDIO_DIR,
+            )
+            onnx_path = Path(downloaded)
+        upsert("AUDIO_LOCAL_MODEL", "spectra")
+        upsert("SPECTRA_ONNX_PATH", str(onnx_path))
+    else:
+        upsert("AUDIO_LOCAL_MODEL", "pellav3")
+        upsert("PELLAV3_SCRIPT", str(SCRIPT))
+        upsert("PELLAV3_PYTHON", str(PYTHON))
+
+    print("Recorded local audio model paths in .env")
     return 0
 
 

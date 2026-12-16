@@ -355,7 +355,10 @@ def _try_llm_summary(ctx: InvestigationContext, reports: Dict[str, Dict[str, Any
     except Exception:
         return None
     try:
-        client = OpenAI(api_key=settings.openai_api_key)
+        client = OpenAI(
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url or None,
+        )
         evidence_text = []
         for agent_id, name, _ in EVIDENCE_AGENT_DEFINITIONS:
             rep = reports.get(agent_id, {}) or {}
@@ -483,7 +486,10 @@ def _try_llm_manager_verdict(
     except Exception:
         return None
     try:
-        client = OpenAI(api_key=settings.openai_api_key)
+        client = OpenAI(
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url or None,
+        )
         lines = []
         for agent_id, name, _ in EVIDENCE_AGENT_DEFINITIONS:
             rep = reports.get(agent_id, {}) or {}
