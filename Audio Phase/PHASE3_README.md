@@ -458,9 +458,73 @@ Draw the sample once and keep the clip IDs. Score those same IDs with Spectra, M
 
 If a new Modulate account still has unused starter credits, those credits can add calls on top of the $20. Count the credits in the account before the run. Do not assume the starter credits are still there.
 
-A replacement cloud API is useful only if it returns a score that can be stored in the same frame fields fusion already reads: start, end, verdict, and confidence. OrukZero is a free synthetic-speech API with a 60-second limit, and this app does not call it yet. Sightengine speech detection is not on the free Sightengine plan. The Sightengine keys in this project are for the image check.
+A replacement cloud API is useful only if it returns a score that can be stored in the same frame fields fusion already reads: start, end, verdict, and confidence. Sightengine speech detection is not on the free Sightengine plan. The Sightengine keys in this project are for the image check.
 
 Do not add a second cloud score into the Phase 3 headline row unless that provider was frozen into the system before the run.
+
+## 9.2 OrukZero free cloud API
+
+OrukZero is a free cloud API for synthetic-speech detection. It checks whether English speech sounds human or AI-generated. That is the same kind of task as audio deepfake detection. It does not identify the speaker, and a `human` result does not prove the file is genuine.
+
+This app does not call OrukZero yet. An OrukZero score is a separate cloud column. It is not the current Modulate agent, and it is not part of the fused headline row unless it is wired in and frozen before the run.
+
+### What the API returns
+
+Endpoint: `POST https://speech-api.oruk.ai/v1/audio/synthetic-speech` with `model=orukzero`.
+
+| Field | Meaning |
+|---|---|
+| `prediction` | `human` or `synthetic` |
+| `synthetic_score` | Uncalibrated score from 0 to 1 |
+| `threshold` | Fixed cutoff `0.5` |
+| `duration` | Clip length in seconds |
+| `segments` | Scores for windows of up to 6 seconds |
+| `model_revision` | Model version that scored the file |
+
+OrukZero does not return Inconclusive. `human` maps to Real speech. `synthetic` maps to Fake speech. Inconclusive can appear only later, if fusion finds the audio unreliable or the detectors disagree.
+
+### Limits
+
+- Free with an active Oruk account. The docs say it uses no credits.
+- English speech only
+- 1 to 60 seconds
+- WAV, FLAC, OGG, or MP3
+- At most 12 MiB
+- 60 requests per minute
+- No M4A/AAC, silent audio, or remote URL
+
+The Phase 2 **0.5 second** clips are below the 1-second minimum and cannot be sent. The 1-second clips can be sent.
+
+### Full Scenario 1 and Scenario 2
+
+The 400-file cap in section 9.1 is a Modulate cost limit. It is not an OrukZero limit. Because OrukZero is free, it can score the full sets, not only those samples.
+
+| Plan | Files | OrukZero time at 60 calls per minute |
+|---|---:|---|
+| Scenario 1 sample | 400 | About 7 minutes |
+| Scenario 2 sample | 398 | About 7 minutes |
+| Full Phase 1 clean set | 14,710 | About 4 hours, if every clip is 1 to 60 seconds |
+| Six starred damage levels | 9,600 | About 2.7 hours, except clips shorter than 1 second |
+| All 26 damage levels | 41,600 | About 12 hours, with the same length limits |
+| Full clean set plus all damaged files | 56,310 | About 16 hours, with the same length limits |
+
+OrukZero can fulfill Scenario 1 and Scenario 2, and it can also score the full clean and damaged sets. Clips outside 1 to 60 seconds stay unscored by OrukZero and must be counted as skipped.
+
+### Published accuracy
+
+Oruk does not publish an ASVspoof 2019 result for OrukZero. The API page says no universal accuracy figure is advertised. There is no published OrukZero EER, accuracy, or fake-recall number on the ASVspoof 2019 test used in Phase 1.
+
+The publisher’s own evaluation page reports a different test: 4,096 English recordings from the ASVspoof5 development set, model revision `2026-10-05-adapt-216`, evaluated 6 October 2026.
+
+| Measure | Publisher result |
+|---|---|
+| Human recordings correctly identified | 2,043 of 2,048, 99.76% |
+| AI recordings detected | 2,019 of 2,048, 98.58% |
+| All recordings handled correctly | 4,062 of 4,096, 99.17% |
+
+That page says the test is a subset of ASVspoof5, not the official evaluation set, and not ASVspoof 2019. A later generator test on the same page was weaker for some current voices, including Cartesia Sonic and Deepgram Aura-2, and phone-line audio raised false alarms on human recordings.
+
+Those publisher numbers do not show that OrukZero finds real and fake speech better on ASVspoof 2019. That comparison can be made only after OrukZero is run on the same Phase 1 clean clips and the same Phase 2 damaged files, and the result is written beside the seven detectors.
 
 ## 10. Order of work
 
@@ -470,9 +534,10 @@ Do not add a second cloud score into the Phase 3 headline row unless that provid
 4. Run Spectra and the local agents on the clean Phase 1 clips.
 5. Run Spectra and the local agents on the Phase 2 damaged files, every level already present in `Phase2_Results.xlsx`.
 6. Spend the $20 Modulate budget on Scenario 1 or Scenario 2 in section 9.1, and record the clip IDs.
-7. Fill `Phase3_Results.xlsx` from those runs.
-8. Compare the agentic row with the seven detector rows using the win rule in section 3.
-9. Write the conclusion from the filled sheets.
+7. If OrukZero is used, score every eligible clip from 1 to 60 seconds, including the full clean set and the damaged levels other than 0.5 seconds, and keep OrukZero in its own column.
+8. Fill `Phase3_Results.xlsx` from those runs.
+9. Compare the agentic row with the seven detector rows using the win rule in section 3.
+10. Write the conclusion from the filled sheets.
 
 ## 11. What a later reader should not do
 
@@ -481,4 +546,5 @@ Do not add a second cloud score into the Phase 3 headline row unless that provid
 - Do not drop Inconclusive clips and then compare the remaining accuracy with detectors that always answered.
 - Do not retune the fusion cutoffs on the test labels.
 - Do not describe a Spectra-only run as a Modulate result.
+- Do not treat the publisher’s ASVspoof5 OrukZero numbers as an ASVspoof 2019 result.
 - Do not treat the Phase 3 goal as a result before `Phase3_Results.xlsx` exists.
