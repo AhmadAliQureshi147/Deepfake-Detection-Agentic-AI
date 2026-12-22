@@ -184,6 +184,30 @@ Run two recorded modes if both are needed:
 
 The verdict, fusion score, AUC, and EER should match across the two modes. If they differ, that clip is a fault.
 
+## 5.1 Three seeds
+
+Phase 3 uses three seeds: **0, 1, and 2**. Seed 0 is the Phase 2 seed, so one run stays comparable with the existing Phase 2 files.
+
+A seed does not make Spectra, Modulate, OrukZero, or fusion more accurate. The same WAV gives the same score again. Scoring the same saved files three times is not three seeds. Those three runs would repeat the same result.
+
+Three seeds are useful only when a random step is generated again:
+
+| Seed | What changes | What stays the same |
+|---|---|---|
+| 0 | The existing Phase 2 damaged files | Clean Phase 1 files |
+| 1 | New noise and new synthetic reverb, made with seed 1 | The same clip IDs and the same clean files |
+| 2 | New noise and new synthetic reverb, made with seed 2 | The same clip IDs and the same clean files |
+
+Clean audio has no noise seed and no room seed. The clean score does not change across the three seeds. Report the clean result once.
+
+For each damaged condition that uses noise or reverb, score all three generated sets. Then report mean and standard deviation of macro-F1, ROC-AUC, EER, FPR, and FNR across seeds 0, 1, and 2.
+
+Compression, re-encoding, bandwidth limitation, and short duration do not use a noise seed. Those files stay the Phase 2 files unless a new random step is added and written on the Overview sheet.
+
+If the 400-file Modulate sample is drawn again, use the same three seeds and save the clip IDs for each seed. Do not mix the three samples into one unlabeled row.
+
+The headline comparison with Phase 2 uses seed 0, because that is the damaged audio the seven detectors already scored. Seeds 1 and 2 show whether the damaged-audio result stays similar when the noise and reverb change. A good result on seed 0 alone is not enough if seeds 1 and 2 fall clearly lower.
+
 ## 6. Workbook
 
 Save the Phase 3 results as `Audio Phase/Phase3_Results.xlsx`. Do not overwrite the Phase 1 or Phase 2 workbooks.
@@ -532,12 +556,13 @@ Those publisher numbers do not show that OrukZero finds real and fake speech bet
 2. Replace the Modulate key and confirm one clean clip returns HTTP 200 and frames.
 3. Freeze the settings in section 5.
 4. Run Spectra and the local agents on the clean Phase 1 clips.
-5. Run Spectra and the local agents on the Phase 2 damaged files, every level already present in `Phase2_Results.xlsx`.
-6. Spend the $20 Modulate budget on Scenario 1 or Scenario 2 in section 9.1, and record the clip IDs.
-7. If OrukZero is used, score every eligible clip from 1 to 60 seconds, including the full clean set and the damaged levels other than 0.5 seconds, and keep OrukZero in its own column.
-8. Fill `Phase3_Results.xlsx` from those runs.
-9. Compare the agentic row with the seven detector rows using the win rule in section 3.
-10. Write the conclusion from the filled sheets.
+5. Run Spectra and the local agents on the Phase 2 damaged files, every level already present in `Phase2_Results.xlsx`. This is seed 0.
+6. For noise and reverb only, generate the same clip IDs again with seeds 1 and 2, score those files, and report mean and standard deviation across the three seeds.
+7. Spend the $20 Modulate budget on Scenario 1 or Scenario 2 in section 9.1, and record the clip IDs.
+8. If OrukZero is used, score every eligible clip from 1 to 60 seconds, including the full clean set and the damaged levels other than 0.5 seconds, and keep OrukZero in its own column.
+9. Fill `Phase3_Results.xlsx` from those runs.
+10. Compare the agentic row with the seven detector rows using the win rule in section 3.
+11. Write the conclusion from the filled sheets.
 
 ## 11. What a later reader should not do
 
@@ -547,4 +572,5 @@ Those publisher numbers do not show that OrukZero finds real and fake speech bet
 - Do not retune the fusion cutoffs on the test labels.
 - Do not describe a Spectra-only run as a Modulate result.
 - Do not treat the publisher’s ASVspoof5 OrukZero numbers as an ASVspoof 2019 result.
+- Do not treat three scorings of the same saved files as three seeds.
 - Do not treat the Phase 3 goal as a result before `Phase3_Results.xlsx` exists.
