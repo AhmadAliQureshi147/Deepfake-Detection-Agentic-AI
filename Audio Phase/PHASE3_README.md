@@ -505,7 +505,17 @@ Endpoint: `POST https://speech-api.oruk.ai/v1/audio/synthetic-speech` with `mode
 | `segments` | Scores for windows of up to 6 seconds |
 | `model_revision` | Model version that scored the file |
 
-OrukZero does not return Inconclusive. `human` maps to Real speech. `synthetic` maps to Fake speech. Inconclusive can appear only later, if fusion finds the audio unreliable or the detectors disagree.
+OrukZero does not return Inconclusive. The API label stays in its own column. The Phase 3 report still uses the three system labels, with a frozen custom rule on `synthetic_score`:
+
+| `synthetic_score` | Phase 3 label |
+|---|---|
+| 0.40 or lower | Real speech |
+| 0.60 or higher | Fake speech |
+| Above 0.40 and below 0.60 | Inconclusive speech type |
+
+These are the same cutoffs as the agentic fusion score. A score in the middle is not forced into Real or Fake. If the API call fails, the clip is skipped and is not labeled Real.
+
+The same three-label rule applies to any other cloud API that returns only a fake score and no Inconclusive class. Keep the provider’s own label beside the Phase 3 label. Do not replace the provider label with the custom label.
 
 ### Limits
 
@@ -573,4 +583,5 @@ Those publisher numbers do not show that OrukZero finds real and fake speech bet
 - Do not describe a Spectra-only run as a Modulate result.
 - Do not treat the publisher’s ASVspoof5 OrukZero numbers as an ASVspoof 2019 result.
 - Do not treat three scorings of the same saved files as three seeds.
+- Do not hide a middle cloud score by forcing it into Real speech or Fake speech.
 - Do not treat the Phase 3 goal as a result before `Phase3_Results.xlsx` exists.
