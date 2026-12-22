@@ -352,7 +352,7 @@ Usable windows, fake windows, genuine score, synthetic score, then ROC-AUC and E
 
 ### Sheet: Modulate
 
-Usable windows, fake windows, provider score, HTTP status. Compute ROC-AUC and EER only for clips that returned frames. If every call is 401, the sheet says so and leaves the metrics blank.
+Usable windows, fake windows, provider score, HTTP status. Compute ROC-AUC and EER only for clips that returned frames. If every call is 401, the sheet says so and leaves the metrics blank. With a $20 Modulate budget, this sheet covers the 400-file sample in section 9.1, and the sheet states that sample size.
 
 ### Sheet: Fusion
 
@@ -409,7 +409,54 @@ Calling Grok on all 14,710 Phase 1 clips and every Phase 2 damaged copy will be 
 
 The code calls Modulate at `https://platform.modulate.ai/api/velma-2-synthetic-voice-detection-batch`. A working response contains timed frames with `synthetic`, `non-synthetic`, or `no-content`.
 
-Modulate starter credits are enough for a pilot. They are not enough for the full Phase 1 and Phase 2 file count. Detection is priced per hour of audio, with a minimum charge per call. Count the calls before starting the full run.
+Modulate starter credits are enough for a pilot. They are not enough for the full Phase 1 and Phase 2 file count. Detection is priced at $0.25 per hour of audio, with a minimum of $0.05 per call. These ASVspoof clips are short, so each Modulate call costs that $0.05 minimum.
+
+Spectra runs on this PC and can score the full clean set and the full damaged set at no API cost. Modulate is limited by the credit budget.
+
+## 9.1 Modulate budget of $20
+
+$20 divided by $0.05 is **400 Modulate calls**. Use half genuine clips and half fake clips. Use the six starred damage levels. Do not spread 400 files across all 26 damage levels.
+
+Phase 2 has 1,600 clips at each damage level, 800 genuine and 800 fake. The 26 damaged levels together are 41,600 files. Scoring every damaged file on Modulate would cost about $2,080 at the $0.05 minimum. The $20 budget cannot cover that.
+
+### Scenario 1 — clean and damaged both
+
+Use this scenario when the cloud row must appear on both clean audio and damaged audio. Spectra still scores every file. Modulate scores this 400-file sample.
+
+| Set | Genuine | Fake | Files | Cost |
+|---|---:|---:|---:|---:|
+| Clean | 80 | 80 | 160 | $8 |
+| MP3 16 kbps | 20 | 20 | 40 | $2 |
+| 3 re-encodes | 20 | 20 | 40 | $2 |
+| Pink noise 10 dB | 20 | 20 | 40 | $2 |
+| Reverb 0.5 s | 20 | 20 | 40 | $2 |
+| Phone band | 20 | 20 | 40 | $2 |
+| 1 second | 20 | 20 | 40 | $2 |
+| Total | 200 | 200 | 400 | $20 |
+
+### Scenario 2 — damaged audio only
+
+Use this scenario only when clean audio is scored by Spectra alone. All Modulate credits go to damaged files.
+
+| Starred damage | Genuine | Fake | Files | Cost |
+|---|---:|---:|---:|---:|
+| MP3 16 kbps | 33 | 33 | 66 | $3.30 |
+| 3 re-encodes | 33 | 33 | 66 | $3.30 |
+| Pink noise 10 dB | 33 | 33 | 66 | $3.30 |
+| Reverb 0.5 s | 33 | 33 | 66 | $3.30 |
+| Phone band | 33 | 33 | 66 | $3.30 |
+| 1 second | 34 | 34 | 68 | $3.40 |
+| Total | 199 | 199 | 398 | $19.90 |
+
+Two credits stay unused, because 400 does not split into equal genuine and fake counts on every level. This scenario gives more damaged files per condition than Scenario 1. Clean audio then has no Modulate score.
+
+### Which scenario to use
+
+Use Scenario 1 when the Phase 3 report needs a cloud score on clean audio and on damaged audio. Use Scenario 2 only when clean audio will be scored by Spectra alone.
+
+Draw the sample once and keep the clip IDs. Score those same IDs with Spectra, Modulate, and the seven earlier detectors. The Modulate sheet and the fused row for that sample must state the file count. A 400-file Modulate result is not a Modulate result on all 14,710 clean clips or all 41,600 damaged files.
+
+If a new Modulate account still has unused starter credits, those credits can add calls on top of the $20. Count the credits in the account before the run. Do not assume the starter credits are still there.
 
 A replacement cloud API is useful only if it returns a score that can be stored in the same frame fields fusion already reads: start, end, verdict, and confidence. OrukZero is a free synthetic-speech API with a 60-second limit, and this app does not call it yet. Sightengine speech detection is not on the free Sightengine plan. The Sightengine keys in this project are for the image check.
 
@@ -420,11 +467,12 @@ Do not add a second cloud score into the Phase 3 headline row unless that provid
 1. Confirm Spectra scores one clean clip.
 2. Replace the Modulate key and confirm one clean clip returns HTTP 200 and frames.
 3. Freeze the settings in section 5.
-4. Run the clean Phase 1 clips.
-5. Run the Phase 2 damaged files, every level already present in `Phase2_Results.xlsx`.
-6. Fill `Phase3_Results.xlsx` from those runs.
-7. Compare the agentic row with the seven detector rows using the win rule in section 3.
-8. Write the conclusion from the filled sheets.
+4. Run Spectra and the local agents on the clean Phase 1 clips.
+5. Run Spectra and the local agents on the Phase 2 damaged files, every level already present in `Phase2_Results.xlsx`.
+6. Spend the $20 Modulate budget on Scenario 1 or Scenario 2 in section 9.1, and record the clip IDs.
+7. Fill `Phase3_Results.xlsx` from those runs.
+8. Compare the agentic row with the seven detector rows using the win rule in section 3.
+9. Write the conclusion from the filled sheets.
 
 ## 11. What a later reader should not do
 
