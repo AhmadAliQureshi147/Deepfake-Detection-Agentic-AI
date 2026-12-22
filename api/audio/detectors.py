@@ -31,7 +31,7 @@ def _unavailable(status, reason):
 def _completed(name, frames, evidence, limitations):
     counts = {v: sum(f["verdict"] == v for f in frames) for v in _VERDICTS}
     usable = len(frames) - counts["no-content"]
-    summary = (f"{name}: {counts['synthetic']} of {usable} usable windows flagged synthetic."
+    summary = (f"{name}: {counts['synthetic']} of {usable} usable windows flagged as fake speech."
                if usable else f"{name}: no usable audio windows.")
     return dict(status="completed", summary=summary, findings=[summary],
                 limitations=limitations, evidence={**evidence, "counts": counts}, frames=frames)

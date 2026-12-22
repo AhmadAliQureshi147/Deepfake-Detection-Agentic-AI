@@ -47,21 +47,21 @@ class PipelineTests(unittest.TestCase):
                 " assert audio.getframerate()==16000 and audio.getnframes()==48000\n"
                 "print('p_fake=0.96 FAKE')\n"
             )
-            self.assertEqual(self.upload(recording()).json()["verdict"], "Synthetic")
+            self.assertEqual(self.upload(recording()).json()["verdict"], "Fake speech")
             post.assert_not_called()
             os.environ["MODULATE_API_KEY"] = "mock"
             post.return_value.status_code = 200
             post.return_value.json.return_value = dict(duration_ms=3000, frames=[
                 dict(start_time_ms=0, end_time_ms=3000, verdict="non-synthetic", confidence=.99)])
             report = self.upload(recording()).json()
-            self.assertEqual(report["verdict"], "Inconclusive")
-            self.assertEqual(report["segments"][0]["verdict"], "Genuine")
+            self.assertEqual(report["verdict"], "Inconclusive speech type")
+            self.assertEqual(report["segments"][0]["verdict"], "Real speech")
             self.assertTrue(report["needs_human_review"])
             post.return_value.status_code = 503
             script.write_text("print('p_fake: 0.02')\n")
-            self.assertEqual(self.upload(recording()).json()["verdict"], "Genuine")
+            self.assertEqual(self.upload(recording()).json()["verdict"], "Real speech")
             script.write_text("print('p_fake=1.2')\n")
-            self.assertEqual(self.upload(recording()).json()["verdict"], "Inconclusive")
+            self.assertEqual(self.upload(recording()).json()["verdict"], "Inconclusive speech type")
 
     def test_audio_without_credentials(self):
         for silent in (True, False):
@@ -69,7 +69,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.text[:200])
             report = response.json()
             self.assertEqual(len(report["agents"]), 13)
-            self.assertEqual(report["verdict"], "Inconclusive")
+            self.assertEqual(report["verdict"], "Inconclusive speech type")
             self.assertEqual(report["duration_ms"], 3000)
             self.assertGreaterEqual(len(report["charts"]), 3)
             self.assertFalse(any(c["status"] == "error" for c in report["agents"]))
@@ -85,9 +85,9 @@ class PipelineTests(unittest.TestCase):
             dict(start_time_ms=2000, end_time_ms=6000, verdict="synthetic", confidence=.95)
         ]})["frames"]
         natural = [dict(f, verdict="non-synthetic") for f in frames]
-        self.assertEqual(fuse(frames, frames, 6000, False)["verdict"], "Synthetic")
-        self.assertEqual(fuse(natural, [], 6000, False)["verdict"], "Genuine")
-        self.assertEqual(fuse(natural, frames, 6000, False)["verdict"], "Inconclusive")
-        self.assertEqual(fuse(frames, frames, 6000, True)["verdict"], "Inconclusive")
+        self.assertEqual(fuse(frames, frames, 6000, False)["verdict"], "Fake speech")
+        self.assertEqual(fuse(natural, [], 6000, False)["verdict"], "Real speech")
+        self.assertEqual(fuse(natural, frames, 6000, False)["verdict"], "Inconclusive speech type")
+        self.assertEqual(fuse(frames, frames, 6000, True)["verdict"], "Inconclusive speech type")
         self.assertEqual(fuse([], [dict(f, verdict="no-content") for f in frames],
-                              6000, False)["verdict"], "Inconclusive")
+                              6000, False)["verdict"], "Inconclusive speech type")

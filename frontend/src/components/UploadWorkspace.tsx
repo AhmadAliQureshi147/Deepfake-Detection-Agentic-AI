@@ -14,7 +14,13 @@ import {
 const PROGRESS_STEPS = [
   "Sending image to the analysis service…",
   "Local Model Agent + forensic agents (metadata, OCR, noise/sharpness, quality)…",
-  "Crew Manager Agent orchestrating specialists (OpenAI)…",
+  "Crew Manager Agent orchestrating specialists (Grok)…",
+  "Evidence Fusion Agent + building your report…",
+] as const;
+
+const PROGRESS_STEPS_NO_LLM = [
+  "Sending image to the analysis service…",
+  "Local Model Agent + forensic agents (metadata, OCR, noise/sharpness, quality)…",
   "Evidence Fusion Agent + building your report…",
 ] as const;
 
@@ -57,6 +63,7 @@ export function UploadWorkspace() {
   const inputRef = useRef<HTMLInputElement>(null);
   const isAudio = !!file && isAudioFile(file);
   const [checking, setChecking] = useState(false);
+  const [brain, setBrain] = useState<"none" | "grok">("none");
 
   const appendLog = useCallback((line: string) => {
     setLogLines((prev) => [...prev, `[${nowStamp()}] ${line}`]);
@@ -146,7 +153,7 @@ export function UploadWorkspace() {
     clearTimers();
 
     const runId = beginAnalysisSession();
-    const steps = isAudio ? AUDIO_STEPS : PROGRESS_STEPS;
+    const steps = isAudio ? AUDIO_STEPS : brain === "none" ? PROGRESS_STEPS_NO_LLM : PROGRESS_STEPS;
     startedAtRef.current = Date.now();
     stepIndexRef.current = 0;
     appendLog(steps[0]);
@@ -167,6 +174,7 @@ export function UploadWorkspace() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("llm_brain", brain);
       const url = `${apiBase()}${ANALYZE_ENDPOINT}`;
       const res = await fetch(url, { method: "POST", body: fd });
       if (!res.ok) {
@@ -220,7 +228,7 @@ export function UploadWorkspace() {
       clearTimers();
       setLoading(false);
     }
-  }, [appendLog, clearTimers, file, isAudio]);
+  }, [appendLog, brain, clearTimers, file, isAudio]);
 
   return (
     <div className="relative flex flex-col gap-10">
@@ -267,8 +275,28 @@ export function UploadWorkspace() {
           <p className="text-xs leading-relaxed text-slate-400">
             {copy.upload.hint}
           </p>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="llm-brain" className="text-sm font-semibold text-slate-200">
+              {copy.upload.brainLabel}
+            </label>
+            <select
+              id="llm-brain"
+              value={brain}
+              disabled={loading}
+              onChange={(e) => setBrain(e.target.value === "grok" ? "grok" : "none")}
+              className="w-full max-w-xs rounded-xl border border-white/15 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none ring-indigo-500/40 focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="none">{copy.upload.brainNone}</option>
+              <option value="grok">{copy.upload.brainGrok}</option>
+            </select>
+            <p className="text-xs leading-relaxed text-slate-400">
+              {brain === "none" ? copy.upload.brainNoneHint : copy.upload.brainGrokHint}
+            </p>
+          </div>
           <p className="rounded-xl border border-indigo-400/20 bg-indigo-500/10 p-3 text-sm text-indigo-100">
-            Audio may be sent to a configured external detection service, and derived metrics may be sent to a language model (LLM). The recording is stored in this browser for playback.
+            {brain === "none"
+              ? "Audio may be sent to a configured external detection service. The language model is not used. The recording is stored in this browser for playback."
+              : "Audio may be sent to a configured external detection service, and derived metrics may be sent to a language model (LLM). The recording is stored in this browser for playback."}
           </p>
           {previewUrl && isAudio && (
             <audio key={previewUrl} controls preload="metadata" src={previewUrl} className="w-full" />

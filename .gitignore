@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .venv-audio/
+.venv-spectra-gpu/
 venv/
 models/audio/
 *.egg-info/

@@ -13,7 +13,7 @@ try:
 except ImportError:
     load_dotenv = None  # type: ignore[assignment, misc]
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 
@@ -31,6 +31,7 @@ from api.agentic import (  # noqa: E402
     AgenticConfigurationError,
     run_agentic_investigation,
 )
+from api.agentic.llm import resolve_llm_brain
 
 logging.basicConfig(
     level=logging.INFO,
@@ -108,19 +109,23 @@ def meta():
 
 
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...)):
-    """Route by content. The image pipeline still requires OpenAI."""
+async def analyze(
+    file: UploadFile = File(...),
+    llm_brain: str = Form("none"),
+):
+    """Route by content. `llm_brain=none` scores the file without a language model."""
     raw = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Maximum upload size is 15 MiB.")
     if not raw:
         raise HTTPException(status_code=400, detail="Empty file.")
     name = file.filename or "upload"
-    logger.info("analyze_start filename=%s bytes=%s", name, len(raw))
+    brain = resolve_llm_brain(llm_brain)
+    logger.info("analyze_start filename=%s bytes=%s llm_brain=%s", name, len(raw), brain)
     try:
         # CrewAI kickoff uses async internally; must not run on FastAPI's event loop thread.
         investigate = run_agentic_investigation if detect_mime(raw) in ALLOWED_MIME else investigate_audio
-        out = await asyncio.to_thread(investigate, raw, name)
+        out = await asyncio.to_thread(investigate, raw, name, brain)
         logger.info(
             "analyze_done filename=%s verdict=%s ms=%s",
             name,

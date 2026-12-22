@@ -111,7 +111,8 @@ def quality(samples, metadata):
         findings.append(f"{codec} indicates lossy coding; compression may alter fine detail.")
     if 0 < rate < 48000:
         findings.append("Low reported bitrate (<48 kb/s); coding artifacts are possible.")
-    if 0 < source_sr <= 8000 or 0 < bandwidth < 3500:
+    # 16 kHz speech often keeps 99% of its energy near 3 kHz. Only a hard low-pass is reported.
+    if 0 < source_sr <= 8000 or 0 < bandwidth < 1800:
         findings.append("Limited high-frequency content; source, filtering or transcoding can explain this.")
     if clipped > .001:
         findings.append(f"{clipped:.2%} of samples approach full scale; check for clipping.")
@@ -243,9 +244,7 @@ def temporal(samples, metadata):
     findings = []
     if repeats:
         findings.append("Identical non-overlapping 200 ms waveform segments occur at the listed pairs.")
-    if jumps.size:
-        findings.append(f"First >18 dB level step near {jumps[0] * DT:.2f} s.")
-    return _result(f"{len(pauses)} internal pauses of at least 160 ms; {len(jumps)} abrupt level steps.",
+    return _result(f"{len(pauses)} internal pauses of at least 160 ms; {len(jumps)} level changes above 18 dB.",
                    findings, ["Pauses and steps can be natural. Peak-anchored repeats can miss altered "
                               "copies or match periodic audio. Lists show up to 20 events or 10 pairs."], evidence)
 
@@ -316,9 +315,9 @@ def splicing(samples, metadata):
         shifts = _times((np.flatnonzero(np.abs(np.diff(floor)) > 12) + 1) * 25)
     evidence = dict(sample_jump_seconds=clicks, phase_break_seconds=_times(phase_steps),
                     noise_floor_shift_seconds=shifts)
+    # A broadband floor shift is usually a change in speech level, not an edit.
     findings = [f"{name} near {times[0]:.3f} s." for name, times in
-                (("Sample discontinuity", clicks), ("Phase deviation", evidence["phase_break_seconds"]),
-                 ("Broadband floor shift", shifts)) if times]
+                (("Sample discontinuity", clicks), ("Phase deviation", evidence["phase_break_seconds"])) if times]
     return _result("Possible edit boundaries for review." if findings else "No strong boundary cues found.",
                    findings, ["Transients, gating and changing rooms can cause these cues. A broadband floor "
                               "shift (>12 dB between 0.5 s windows) may reflect speech rather than room tone.",

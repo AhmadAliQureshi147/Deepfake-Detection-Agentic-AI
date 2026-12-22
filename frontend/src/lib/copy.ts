@@ -19,6 +19,13 @@ export const copy = {
     downloadPdf: "Download PDF report",
     logTitle: "Analysis log",
     logHint: "Live status while the run is in progress.",
+    brainLabel: "LLM brain",
+    brainNone: "None",
+    brainGrok: "Grok",
+    brainNoneHint:
+      "None is selected. Forensic scores still run. No narrative is sent to a language model.",
+    brainGrokHint:
+      "Grok writes the supervisor note and the narrative. Derived metrics are sent to the configured model.",
   },
   report: {
     title: "Analysis Report",

@@ -6,7 +6,9 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw
 
-UNKNOWN = "Inconclusive"
+REAL = "Real speech"
+FAKE = "Fake speech"
+UNKNOWN = "Inconclusive speech type"
 # Modulate, the cloud API, counts three times the on-PC model.
 CLOUD_WEIGHT = 3.0
 
@@ -72,7 +74,7 @@ def fuse(local, cloud, duration, unreliable):
                 conflict_ms += end - start
             # The heavier cloud vote can still name the passage.
             if abs(margin) >= 0.45:
-                label = "Synthetic" if margin > 0 else "Genuine"
+                label = FAKE if margin > 0 else REAL
         segments.append(dict(start_ms=start, end_ms=end, verdict=label, score=score))
     segments = _merge_same(segments)
 
@@ -89,15 +91,15 @@ def fuse(local, cloud, duration, unreliable):
     if not scored and not unreliable:
         warnings.append("No usable detector results. Silence and missing checks are not genuine speech.")
     labels = {s["verdict"] for s in scored}
-    if {"Genuine", "Synthetic"} <= labels:
+    if {REAL, FAKE} <= labels:
         warnings.append("Mixed findings: inspect the flagged intervals.")
 
     verdict = UNKNOWN
     if weighted is not None and not unreliable and dispute < 0.35:
         if weighted <= 0.40:
-            verdict = "Genuine"
+            verdict = REAL
         elif weighted >= 0.60:
-            verdict = "Synthetic"
+            verdict = FAKE
     if verdict == UNKNOWN and not any("ambiguous" in item or "No usable" in item for item in warnings):
         if labels == {UNKNOWN} or UNKNOWN in labels or dispute >= 0.35:
             warnings.append("Detector evidence is ambiguous across too much of the recording.")
@@ -112,7 +114,7 @@ def fuse(local, cloud, duration, unreliable):
 def waveform(samples, segments):
     img = Image.new("RGB", (960, 180), "#0f172a")
     draw = ImageDraw.Draw(img)
-    colors = {"Genuine": "#34d399", "Synthetic": "#fb7185", UNKNOWN: "#fbbf24"}
+    colors = {REAL: "#34d399", FAKE: "#fb7185", UNKNOWN: "#fbbf24"}
     duration = segments[-1]["end_ms"]
     scale = 82 / max(.001, float(np.abs(samples).max()))
     i = 0

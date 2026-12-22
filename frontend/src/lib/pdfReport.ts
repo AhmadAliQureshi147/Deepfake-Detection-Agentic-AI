@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { AudioResponse } from "./analysisTypes";
-import { audioCaution, audioWarnings, segmentLabel, timestamp } from "./audioReport";
+import { audioCaution, audioWarnings, plainAgents, productSummary, segmentLabel, timestamp } from "./audioReport";
 
 import { buildExplainSections, type AnalyzeResultForExplain } from "./explainNarrative";
 import { copy } from "./copy";
@@ -391,7 +391,7 @@ export function buildAudioPdfDoc(result: AudioResponse): jsPDF {
   text(`GUARD Audio: ${result.verdict} - ${result.confidence} confidence`, true);
   text(`Duration: ${timestamp(result.duration_ms)} | Analysis: ${result.investigation_ms} ms`);
   text(`SHA-256: ${result.sha256}`);
-  text(result.summary);
+  text(productSummary(result));
   for (const warning of audioWarnings(result)) text(`Warning: ${warning}`);
   text(audioCaution);
   for (const [title, png] of Object.entries(result.charts)) {
@@ -399,13 +399,11 @@ export function buildAudioPdfDoc(result: AudioResponse): jsPDF {
   }
   if (result.segments.length) text("Audio segments", true);
   for (const segment of result.segments) text(segmentLabel(segment));
-  for (const agent of result.agents) {
+  for (const agent of plainAgents(result)) {
     y += 3;
-    text(`${agent.name} - ${agent.status}${agent.score == null ? "" : ` | Score ${agent.score}`}`, true);
-    text(agent.summary);
-    if (agent.error) text(`Error: ${agent.error}`);
-    for (const finding of agent.findings) text(`Finding: ${finding}`);
-    for (const limit of agent.limitations) text(`Limitation: ${limit}`);
+    text(agent.title, true);
+    text(agent.result);
+    for (const detail of agent.details) text(detail);
   }
   for (let page = 1; page <= doc.getNumberOfPages(); page++) {
     doc.setPage(page);

@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw "Node.js archive could not be unpacked." }
 $exe = Get-ChildItem $unpack -Recurse -Filter node.exe | Select-Object -First 1
 if (-not $exe) { throw "node.exe was not in the downloaded archive." }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item (Join-Path $exe.DirectoryName "*") $dest -Force
+Copy-Item (Join-Path $exe.DirectoryName "*") $dest -Recurse -Force
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
 Remove-Item $unpack -Recurse -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path $node)) { throw "node.exe was not installed." }

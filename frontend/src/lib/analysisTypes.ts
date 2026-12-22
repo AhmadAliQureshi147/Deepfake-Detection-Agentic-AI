@@ -2,7 +2,7 @@
 
 import type { AgentReportApi } from "@/lib/explainNarrative";
 
-type AudioVerdict = "Genuine" | "Synthetic" | "Inconclusive";
+type AudioVerdict = "Real speech" | "Fake speech" | "Inconclusive speech type";
 
 export type AudioResponse = {
   media_type: "audio";

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { AudioResponse } from "@/lib/analysisTypes";
-import { audioCaution, audioWarnings, segmentLabel, timestamp } from "@/lib/audioReport";
+import { audioCaution, audioWarnings, plainAgents, productSummary, segmentLabel, timestamp } from "@/lib/audioReport";
 import { copy } from "@/lib/copy";
 import { buildAudioPdfDoc } from "@/lib/pdfReport";
 import { clearAnalysisSession } from "@/lib/sessionAnalysis";
@@ -41,7 +41,11 @@ export function AudioReport({ result, audio }: { result: AudioResponse; audio?: 
     void el.play().catch(() => setPlayError(true));
   }
 
-  const tone = { Genuine: "text-emerald-300", Synthetic: "text-rose-300", Inconclusive: "text-amber-300" };
+  const tone = {
+    "Real speech": "text-emerald-300",
+    "Fake speech": "text-rose-300",
+    "Inconclusive speech type": "text-amber-300",
+  };
   return (
     <div className="space-y-6 break-words text-sm leading-relaxed text-slate-300">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
@@ -60,7 +64,7 @@ export function AudioReport({ result, audio }: { result: AudioResponse; audio?: 
         <h2 className={heading}>{result.filename} · {timestamp(result.duration_ms)}</h2>
         <p className={`text-3xl font-bold ${tone[result.verdict]}`}>{result.verdict}</p>
         <p>{result.confidence} confidence · Analyzed in {(result.investigation_ms / 1000).toFixed(1)} s</p>
-        <p>{result.summary}</p>
+        <p>{productSummary(result)}</p>
         <div className="text-amber-200"><Messages title="Warnings" items={audioWarnings(result)} /></div>
         <p className="text-slate-400">{audioCaution}</p>
         <p className="break-all font-mono text-xs text-slate-400">SHA-256: {result.sha256}</p>
@@ -85,20 +89,13 @@ export function AudioReport({ result, audio }: { result: AudioResponse; audio?: 
           <img className="w-full rounded-lg" src={`data:image/png;base64,${png}`} alt={title} />
         </figure>
       ))}
-      <h2 className={heading}>Evidence checks ({result.agents.length})</h2>
+      <h2 className={heading}>Findings</h2>
       <div className="grid gap-4 md:grid-cols-2">
-        {result.agents.map(agent => (
+        {plainAgents(result).map((agent) => (
           <article key={agent.id} className={panel}>
-            <h3 className="text-base font-semibold text-white">{agent.name}</h3>
-            <p className="text-xs uppercase tracking-wide text-indigo-200">
-              {agent.status}{agent.score != null && ` · Score ${agent.score}`}
-            </p>
-            <p>{agent.summary}</p>
-            <Messages title="Findings" items={agent.findings} />
-            <div className="text-amber-200">
-              {agent.error && <p>{agent.error}</p>}
-              <Messages title="Limitations" items={agent.limitations} />
-            </div>
+            <h3 className="text-base font-semibold text-white">{agent.title}</h3>
+            <p>{agent.result}</p>
+            <Messages title="Details" items={agent.details} />
           </article>
         ))}
       </div>

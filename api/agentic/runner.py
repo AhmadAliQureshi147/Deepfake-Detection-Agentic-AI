@@ -5,9 +5,9 @@
 `AgenticAnalyzeResponse` Pydantic model.
 
 Per the implementation plan, this is now the only entry point: the
-FastAPI route `POST /api/analyze` calls into here. If `OPENAI_API_KEY`
-is missing the route returns 503; the agentic system requires the LLM
-for the manager/fusion/report-writer agents.
+FastAPI route `POST /api/analyze` calls into here. `llm_brain=none` runs
+the forensic tools only. `llm_brain=grok` uses the configured model and
+returns 503 when that key is missing.
 
 A deterministic re-run of the evidence tools is always performed after
 the crew kickoff. This guarantees:
@@ -55,8 +55,8 @@ logger = logging.getLogger(__name__)
 
 
 class AgenticConfigurationError(RuntimeError):
-    """Raised when the agentic system is not properly configured (e.g.
-    missing OpenAI key). The FastAPI layer maps this to HTTP 503."""
+    """Raised when grok was selected but the API key is missing.
+    The FastAPI layer maps this to HTTP 503. None does not raise."""
 
 
 EVIDENCE_AGENT_DEFINITIONS: List[Tuple[str, str, Callable[[InvestigationContext], Dict[str, Any]]]] = [
@@ -223,7 +223,7 @@ def _build_evidence_bundle(reports: Dict[str, Dict[str, Any]]) -> EvidenceBundle
     return bundle
 
 
-def _investigation_log(reports: Dict[str, Dict[str, Any]], fusion=None) -> List[str]:
+def _investigation_log(reports: Dict[str, Dict[str, Any]], fusion=None, *, use_llm: bool = True) -> List[str]:
     rows: List[str] = []
     rows.append("Upload validated; SHA-256 computed; safe temporary working copy created.")
     for agent_id, name, _ in EVIDENCE_AGENT_DEFINITIONS:
@@ -238,10 +238,13 @@ def _investigation_log(reports: Dict[str, Dict[str, Any]], fusion=None) -> List[
             f"Evidence fusion complete: verdict={fusion.verdict.value}, risk={fusion.risk_level.value}, "
             f"synthetic_score={fusion.synthetic_score:.2f}, face_score={fusion.face_swap_score:.2f}."
         )
-        rows.append(
-            "Crew Manager Agent supervised specialist checks: local model, Sightengine, metadata, OCR, "
-            "noise/sharpness, image quality, then Evidence Fusion."
-        )
+        if use_llm:
+            rows.append(
+                "Crew Manager Agent supervised specialist checks: local model, Sightengine, metadata, OCR, "
+                "noise/sharpness, image quality, then Evidence Fusion."
+            )
+        else:
+            rows.append("LLM brain: None. Specialist tools ran without a language model.")
     return rows
 
 
@@ -536,19 +539,24 @@ def _augment_with_llm_agents(
     """Append synthesized reports for manager, fusion, and report writer."""
 
     verdict_label = fusion.verdict.value.replace("_", " ")
+    llm_off = crew_process == "none"
     supervisor_ok = manager_verdict is not None
-    manager_status = (
-        AgentStatus.completed
-        if (supervisor_ok or not crew_error)
-        else AgentStatus.error
-    )
-    manager_summary = manager_verdict or (
-        f"Supervisor endorses fused verdict ({verdict_label}) with {confidence_percent}% confidence."
-        if not crew_error
-        else f"Supervisor summary unavailable; fused verdict: {verdict_label}."
-    )
+    manager_status = AgentStatus.completed if (llm_off or supervisor_ok or not crew_error) else AgentStatus.error
+    if llm_off:
+        manager_summary = (
+            f"LLM brain is off (None). Fused verdict stands: {verdict_label} "
+            f"with {confidence_percent}% confidence."
+        )
+    else:
+        manager_summary = manager_verdict or (
+            f"Supervisor endorses fused verdict ({verdict_label}) with {confidence_percent}% confidence."
+            if not crew_error
+            else f"Supervisor summary unavailable; fused verdict: {verdict_label}."
+        )
     manager_findings: List[str] = []
-    if not crew_error:
+    if llm_off:
+        manager_findings.append("LLM brain: None. No text was sent to a language model.")
+    elif not crew_error:
         manager_findings.append(
             f"Process: CrewAI {crew_process} with Crew Manager Agent supervising 7 specialists + fusion + report."
         )
@@ -599,7 +607,11 @@ def _augment_with_llm_agents(
     report_findings: List[str] = []
     if llm_summary:
         report_findings.append(llm_summary[:1500])
-    if not report_findings and not crew_error:
+    if llm_off:
+        report_findings.append(
+            "Report sections were built from the forensic tools. The language model was not called."
+        )
+    elif not report_findings and not crew_error:
         report_findings.append(
             "Deterministic report sections were built from structured agent outputs "
             "(no separate LLM narrative was required)."
@@ -610,28 +622,37 @@ def _augment_with_llm_agents(
         status=AgentStatus.completed,
         score=None,
         summary=(
-            "Generated user-facing explanation from structured evidence."
+            "Report built without an LLM. None is selected."
+            if llm_off
+            else "Generated user-facing explanation from structured evidence."
             if (crew_text or llm_summary)
             else "Report sections built deterministically from agent outputs."
         ),
         findings=report_findings,
         limitations=[
-            "Narrative is generated from evidence dicts; phrasing may vary between runs.",
+            "No language model was called."
+            if llm_off
+            else "Narrative is generated from evidence dicts; phrasing may vary between runs.",
         ],
     )
 
     return agent_reports + [manager_report, fusion_report, report_writer_report]
 
 
-def run_agentic_investigation(image_bytes: bytes, filename: str) -> Dict[str, Any]:
-    """Main entry point. Always raises `AgenticConfigurationError` if the
-    OpenAI key is missing; the route maps that to HTTP 503."""
+def run_agentic_investigation(
+    image_bytes: bytes,
+    filename: str,
+    llm_brain: str = "none",
+) -> Dict[str, Any]:
+    """Main entry point. `none` never calls a language model. `grok` raises
+    `AgenticConfigurationError` when OPENAI_API_KEY is missing."""
     started = time.time()
     settings = AgenticSettings.from_env()
-    if not settings.openai_api_key:
+    use_llm = llm_brain == "grok"
+    if use_llm and not settings.openai_api_key:
         raise AgenticConfigurationError(
-            "Agentic deepfake detection requires OPENAI_API_KEY. "
-            "Set the environment variable to enable the CrewAI crew."
+            "Grok was selected but OPENAI_API_KEY is not set. "
+            "Choose None, or add the key to .env."
         )
 
     reconfigure_crew_semaphore(settings.max_concurrent_crews)
@@ -639,8 +660,11 @@ def run_agentic_investigation(image_bytes: bytes, filename: str) -> Dict[str, An
 
     try:
         with get_crew_semaphore():
-            logger.info("investigation_start filename=%s", ctx.filename)
-            crew_text, crew_error, crew_process = _kickoff_crew(ctx)
+            logger.info("investigation_start filename=%s llm_brain=%s", ctx.filename, llm_brain)
+            if use_llm:
+                crew_text, crew_error, crew_process = _kickoff_crew(ctx)
+            else:
+                crew_text, crew_error, crew_process = None, None, "none"
             reports = _execute_evidence_tools(ctx)
             logger.info(
                 "evidence_tools_done filename=%s agents=%s",
@@ -650,10 +674,14 @@ def run_agentic_investigation(image_bytes: bytes, filename: str) -> Dict[str, An
             _merge_sightengine_ocr_into_ocr_report(reports)
             fusion = fuse_evidence(reports, settings.fusion_weights, settings.fusion_core_blend)
             confidence_percent = _manager_confidence_percent(reports, fusion)
-            manager_verdict = _try_llm_manager_verdict(
-                ctx, reports, fusion, confidence_percent
-            )
-            llm_summary = _try_llm_summary(ctx, reports, fusion)
+            if use_llm:
+                manager_verdict = _try_llm_manager_verdict(
+                    ctx, reports, fusion, confidence_percent
+                )
+                llm_summary = _try_llm_summary(ctx, reports, fusion)
+            else:
+                manager_verdict = None
+                llm_summary = None
 
         evidence_agent_reports: List[AgentReport] = [
             _to_agent_report(agent_id, name, reports.get(agent_id, {}))
@@ -672,7 +700,9 @@ def run_agentic_investigation(image_bytes: bytes, filename: str) -> Dict[str, An
 
         evidence_bundle = _build_evidence_bundle(reports)
         legacy = _legacy_fields(reports.get("local_model", {}), fusion)
-        if not crew_error:
+        if not use_llm:
+            crew_engine = "none"
+        elif not crew_error:
             crew_engine = f"crewai_{crew_process}"
         elif manager_verdict:
             crew_engine = "deterministic_with_supervisor"
@@ -694,7 +724,7 @@ def run_agentic_investigation(image_bytes: bytes, filename: str) -> Dict[str, An
             agents=all_agent_reports,
             evidence=evidence_bundle,
             explain_sections=explain_sections,
-            investigation_log=_investigation_log(reports, fusion),
+            investigation_log=_investigation_log(reports, fusion, use_llm=use_llm),
             image_sha256=ctx.sha256,
             investigation_ms=int((time.time() - started) * 1000),
             fusion_breakdown=fb,

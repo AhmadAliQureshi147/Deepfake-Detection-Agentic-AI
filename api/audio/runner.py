@@ -8,7 +8,8 @@ from threading import BoundedSemaphore
 from time import perf_counter
 
 from . import acoustics, detectors
-from .fusion import fuse, waveform, UNKNOWN
+from .cursor_rank import rank as cursor_rank
+from .fusion import FAKE, fuse, waveform, UNKNOWN
 from .intake import decode
 
 _slot = BoundedSemaphore(1)
@@ -47,14 +48,24 @@ def _execute(key, fn, *args):
     return report
 
 
-def _prioritize(role, instruction, context, choices):
+def _prioritize(role, instruction, context, choices, *, use_llm=True):
     """CrewAI may order jobs and curate evidence, never generate new facts or change scores."""
+    if not use_llm:
+        return None
+    if os.getenv("CURSOR_API_KEY"):
+        order = cursor_rank(instruction, context, choices)
+        if order:
+            return order
+        return None
     if not os.getenv("OPENAI_API_KEY"):
         return None
     try:
         from crewai import Agent, Crew, LLM, Task
+        model_name = (os.getenv("OPENAI_MODEL") or "gpt-4o-mini").strip()
+        if "/" not in model_name:
+            model_name = "openai/" + model_name
         llm_kwargs = {
-            "model": "openai/" + os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "model": model_name,
             "api_key": os.getenv("OPENAI_API_KEY"),
             "temperature": 0,
             "timeout": 25,
@@ -76,12 +87,12 @@ def _prioritize(role, instruction, context, choices):
     return None
 
 
-def investigate_audio(raw, filename):
+def investigate_audio(raw, filename, llm_brain="none"):
     with _slot:
-        return _investigate(raw, filename)
+        return _investigate(raw, filename, llm_brain == "grok")
 
 
-def _investigate(raw, filename):
+def _investigate(raw, filename, use_llm=False):
     start = perf_counter()
     samples, meta = decode(raw)
     duration = meta["duration_ms"]
@@ -107,13 +118,14 @@ def _investigate(raw, filename):
             jobs.pop(key)
             cards[key] = _card(key, "No active signal.", status="skipped")
     plan = _prioritize("manager", "Schedule these checks based on signal quality. Prioritize detectors "
-                       "on usable speech and acoustic checks on degraded recordings.", quality, list(jobs))
+                       "on usable speech and acoustic checks on degraded recordings.", quality, list(jobs),
+                       use_llm=use_llm)
     order = plan or list(jobs)
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {pool.submit(_execute, key, *jobs[key]): key for key in order}
         for future in as_completed(pending):
             cards[pending[future]] = future.result()
-    cards["manager"] = _card("manager", "CrewAI scheduling." if plan else "Rule-based scheduling.",
+    cards["manager"] = _card("manager", "Scheduled from the evidence." if plan else "Rule-based scheduling.",
                              [f"{NAMES[k]}: {cards[k]['status']}" for k in order])
     frames = {}
     for key in ("local", "cloud"):
@@ -140,11 +152,11 @@ def _investigate(raw, filename):
         else:
             timeline_note = "Whole recording only. No timestamped detector was available."
     segments = result["segments"]
-    suspects = [s for s in segments if s["verdict"] == "Synthetic"]
+    suspects = [s for s in segments if s["verdict"] == FAKE]
     cards["segments"] = _card("segments", f"{len(suspects)} of {len(segments)} intervals flagged.",
                               [f"{s['start_ms']/1000:.2f}–{s['end_ms']/1000:.2f} s" for s in suspects],
                               limitations=[timeline_note])
-    charts = {"Waveform: green genuine / red synthetic / amber uncertain": waveform(samples, segments)}
+    charts = {"Waveform: green real speech / red fake speech / amber inconclusive": waveform(samples, segments)}
     for card in cards.values():
         charts.update(card.pop("charts", {}))
 
@@ -154,11 +166,11 @@ def _investigate(raw, filename):
     if result["contradictions"]:
         facts["review"] = " ".join(result["contradictions"])
     lean = result.get("weighted_score")
-    lean_text = f" Duration-weighted index {lean:.2f} (0 genuine, 1 synthetic)." if lean is not None else ""
+    lean_text = f" Duration-weighted index {lean:.2f} (0 real speech, 1 fake speech)." if lean is not None else ""
     if verdict == UNKNOWN:
         explanation = "Evidence does not support a single reliable classification. " + " ".join(result["contradictions"]) + lean_text
     else:
-        explanation = f"The recording leans {verdict.lower()}." + lean_text
+        explanation = f"The recording is {verdict}." + lean_text
         if result["contradictions"]:
             explanation += " " + " ".join(result["contradictions"])
         elif result["confidence"] == "Limited":
@@ -167,9 +179,17 @@ def _investigate(raw, filename):
                             limitations=["Segment scores are uncalibrated directional indices, not probabilities.",
                                          "Acoustic or edit cues alone cannot establish synthesis."])
     ranking = _prioritize("reasoning", "Prioritize facts explaining this verdict. Lead with conflicts "
-                          "and uncertainty when applicable.", {"verdict": verdict}, facts)
-    cards["reasoning"] = _card("reasoning", "CrewAI evidence priorities." if ranking else
-                               "LLM unavailable; using structured evidence.", status="completed" if ranking else "skipped",
+                          "and uncertainty when applicable.", {"verdict": verdict}, facts, use_llm=use_llm)
+    if ranking:
+        reasoning_summary, reasoning_status = "Evidence priorities.", "completed"
+    elif not use_llm:
+        reasoning_summary, reasoning_status = "LLM brain is off (None).", "completed"
+    else:
+        reasoning_summary, reasoning_status = (
+            "Detector results only. The language model did not return a ranking.",
+            "completed",
+        )
+    cards["reasoning"] = _card("reasoning", reasoning_summary, status=reasoning_status,
                                findings=[facts[k] for k in ranking] if ranking else [])
     highlights = [facts[k] for k in (ranking or list(facts)) if k != "review"]
     summary = " ".join([explanation, *highlights[:2]])
