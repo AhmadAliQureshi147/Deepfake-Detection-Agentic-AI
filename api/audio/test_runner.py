@@ -27,7 +27,8 @@ def recording(silent=False):
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, OPENAI_API_KEY="", SPECTRA_ONNX_PATH="", MODULATE_API_KEY="",
-                         AUDIO_LOCAL_MODEL="pellav3", PELLAV3_SCRIPT="", PELLAV3_PYTHON=sys.executable)
+                         ORUK_API_KEY="", AUDIO_LOCAL_MODEL="pellav3", PELLAV3_SCRIPT="",
+                         PELLAV3_PYTHON=sys.executable)
         env.start()
         self.addCleanup(env.stop)
         self.client = TestClient(app)
@@ -54,7 +55,7 @@ class PipelineTests(unittest.TestCase):
             post.return_value.json.return_value = dict(duration_ms=3000, frames=[
                 dict(start_time_ms=0, end_time_ms=3000, verdict="non-synthetic", confidence=.99)])
             report = self.upload(recording()).json()
-            self.assertEqual(report["verdict"], "Inconclusive speech type")
+            self.assertEqual(report["verdict"], "Fake speech")
             self.assertEqual(report["segments"][0]["verdict"], "Real speech")
             self.assertTrue(report["needs_human_review"])
             post.return_value.status_code = 503
@@ -87,7 +88,9 @@ class PipelineTests(unittest.TestCase):
         natural = [dict(f, verdict="non-synthetic") for f in frames]
         self.assertEqual(fuse(frames, frames, 6000, False)["verdict"], "Fake speech")
         self.assertEqual(fuse(natural, [], 6000, False)["verdict"], "Real speech")
-        self.assertEqual(fuse(natural, frames, 6000, False)["verdict"], "Inconclusive speech type")
+        disagreed = fuse(natural, frames, 6000, False)
+        self.assertEqual(disagreed["verdict"], "Real speech")
+        self.assertTrue(disagreed["needs_human_review"])
         self.assertEqual(fuse(frames, frames, 6000, True)["verdict"], "Inconclusive speech type")
         self.assertEqual(fuse([], [dict(f, verdict="no-content") for f in frames],
                               6000, False)["verdict"], "Inconclusive speech type")

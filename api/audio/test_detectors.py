@@ -15,7 +15,8 @@ else:
 
 class DetectorTests(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, AUDIO_LOCAL_MODEL="spectra", SPECTRA_ONNX_PATH=__file__, MODULATE_API_KEY="mock")
+        env = patch.dict(os.environ, AUDIO_LOCAL_MODEL="spectra", SPECTRA_ONNX_PATH=__file__,
+                         MODULATE_API_KEY="mock", ORUK_API_KEY="")
         env.start()
         self.addCleanup(env.stop)
         for name, target, attr in (("post", requests, "post"), ("session", detectors, "_session")):
@@ -28,6 +29,7 @@ class DetectorTests(unittest.TestCase):
     def test_unconfigured(self):
         os.environ.pop("SPECTRA_ONNX_PATH")
         os.environ.pop("MODULATE_API_KEY")
+        os.environ.pop("ORUK_API_KEY", None)
         for result in (detectors.local(np.ones(16000), {}), detectors.cloud(b"foo", "a.mp3")):
             self.assertEqual(result["status"], "skipped")
             self.assertEqual(result["frames"], [])

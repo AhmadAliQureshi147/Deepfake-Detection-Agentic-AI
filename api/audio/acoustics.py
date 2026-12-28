@@ -116,8 +116,8 @@ def quality(samples, metadata):
         findings.append("Limited high-frequency content; source, filtering or transcoding can explain this.")
     if clipped > .001:
         findings.append(f"{clipped:.2%} of samples approach full scale; check for clipping.")
-    if active_seconds < 2:
-        findings.append("Less than two seconds of active signal.")
+    if active_seconds < 0.5:
+        findings.append("Less than half a second of active signal.")
     if active_seconds < seconds / 2:
         findings.append("More than half the recording is quiet.")
     if snr is not None and snr < 8:
@@ -125,7 +125,7 @@ def quality(samples, metadata):
     if tail is not None and tail > -20:
         findings.append("Persistent sound after level drops could reflect reverberation or background audio.")
     evidence = dict(duration_seconds=seconds, active_seconds=round(active_seconds, 5),
-                    unreliable=bool(active_seconds < 2 or clipped > .02 or loud < -45),
+                    unreliable=bool(active_seconds < 0.5 or clipped > .02 or loud < -45),
                     quiet_fraction=round(1 - active_seconds / seconds, 5),
                     clipping_fraction=clipped, noise_floor_dbfs=floor, snr_proxy_db=snr,
                     bandwidth_99_hz=bandwidth, median_tail_relative_db=tail,

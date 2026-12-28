@@ -9,8 +9,9 @@ from PIL import Image, ImageDraw
 REAL = "Real speech"
 FAKE = "Fake speech"
 UNKNOWN = "Inconclusive speech type"
-# Modulate, the cloud API, counts three times the on-PC model.
-CLOUD_WEIGHT = 3.0
+# The Agentic AI Deepfake Audio Model is the primary vote. Cloud is a second check.
+# The cutoff is frozen on development audio.
+LOCAL_CUTOFF = 0.534526258197
 
 
 def _vote(frames, start, end):
@@ -55,7 +56,25 @@ def _merge_same(segments):
     return merged
 
 
-def fuse(local, cloud, duration, unreliable):
+def _centered(score, cutoff):
+    # Map each frozen route so its cutoff sits at 0.50 on the reported fusion score.
+    if score >= cutoff:
+        return 0.5 + 0.5 * (score - cutoff) / max(1e-6, 1.0 - cutoff)
+    return 0.5 * score / max(1e-6, cutoff)
+
+
+def _clip_vote(frames):
+    values = []
+    for frame in frames:
+        if frame["verdict"] != "no-content":
+            direction = 1 if frame["verdict"] == "synthetic" else -1
+            values.append(direction * frame["confidence"])
+    return sum(values) / len(values) if values else None
+
+
+def fuse(local, cloud, duration, unreliable, local_score=None, cutoff=None):
+    cutoff = LOCAL_CUTOFF if cutoff is None else cutoff
+    primary = local if local else cloud
     boundaries = {0, duration}
     for frame in local + cloud:
         boundaries.update(min(duration, max(0, frame[key])) for key in ("start_ms", "end_ms"))
@@ -64,27 +83,36 @@ def fuse(local, cloud, duration, unreliable):
     marks = _keep_boundaries(boundaries, duration)
     for start, end in zip(marks, marks[1:]):
         a, b = _vote(local, start, end), _vote(cloud, start, end)
-        votes = [(v, w) for v, w in [(a, 1.0), (b, CLOUD_WEIGHT)] if v is not None]
+        source = a if a is not None else b
         score, label = None, UNKNOWN
-        if votes and not unreliable and not (cloud and b is None):
-            margin = sum(v * w for v, w in votes) / sum(w for _, w in votes)
-            score = round((margin + 1) / 2, 3)  # directional index, not P(synthetic)
+        if source is not None:
+            score = round((source + 1) / 2, 3)  # directional index, not P(synthetic)
             # A weak opposite sign is not a dispute. Both sides must be decided.
             if a is not None and b is not None and a * b < 0 and abs(a) >= 0.35 and abs(b) >= 0.35:
                 conflict_ms += end - start
-            # The heavier cloud vote can still name the passage.
-            if abs(margin) >= 0.45:
-                label = FAKE if margin > 0 else REAL
+            # Unreliable audio keeps the score for later metrics, and the verdict stays Inconclusive.
+            if not unreliable:
+                label = FAKE if score >= cutoff else REAL
         segments.append(dict(start_ms=start, end_ms=end, verdict=label, score=score))
     segments = _merge_same(segments)
 
     scored = [s for s in segments if s["score"] is not None]
     total = sum(s["end_ms"] - s["start_ms"] for s in scored)
     weighted = (sum(s["score"] * (s["end_ms"] - s["start_ms"]) for s in scored) / total) if total else None
+    raw_local = None if local_score is None else float(local_score)
+    if raw_local is not None:
+        weighted = _centered(raw_local, cutoff)
     dispute = conflict_ms / duration if duration else 0
-    if conflict_ms:
+    local_vote, cloud_vote = _clip_vote(local), _clip_vote(cloud)
+    disagrees = (
+        local_vote is not None and cloud_vote is not None
+        and local_vote * cloud_vote < 0 and abs(local_vote) >= 0.35 and abs(cloud_vote) >= 0.35
+    )
+    if conflict_ms or disagrees:
         warnings.append(
             f"Local and cloud detectors disagree on {conflict_ms / 1000:.1f} s of overlapping audio."
+            if conflict_ms else
+            "Local and cloud detectors disagree. The local answer is kept for review."
         )
     if unreliable:
         warnings.append("Insufficient reliable acoustic evidence.")
@@ -95,19 +123,20 @@ def fuse(local, cloud, duration, unreliable):
         warnings.append("Mixed findings: inspect the flagged intervals.")
 
     verdict = UNKNOWN
-    if weighted is not None and not unreliable and dispute < 0.35:
-        if weighted <= 0.40:
-            verdict = REAL
-        elif weighted >= 0.60:
-            verdict = FAKE
+    if raw_local is not None and not unreliable:
+        # A confident local answer is kept even when the cloud check disagrees.
+        verdict = FAKE if raw_local >= cutoff else REAL
+    elif weighted is not None and not unreliable:
+        verdict = FAKE if weighted >= 0.50 else REAL
     if verdict == UNKNOWN and not any("ambiguous" in item or "No usable" in item for item in warnings):
-        if labels == {UNKNOWN} or UNKNOWN in labels or dispute >= 0.35:
+        if labels == {UNKNOWN} or UNKNOWN in labels:
             warnings.append("Detector evidence is ambiguous across too much of the recording.")
-    both = all(any(f["verdict"] != "no-content" for f in frames) for frames in (local, cloud))
-    confidence = "Moderate" if both and verdict != UNKNOWN and dispute < 0.2 else "Limited"
+    both = local_vote is not None and cloud_vote is not None
+    confidence = "Moderate" if both and verdict != UNKNOWN and not disagrees else "Limited"
     return dict(verdict=verdict, confidence=confidence, contradictions=warnings,
-                needs_human_review=verdict == UNKNOWN or dispute >= 0.2 or confidence == "Limited",
+                needs_human_review=verdict == UNKNOWN or disagrees or not both,
                 weighted_score=None if weighted is None else round(weighted, 3),
+                dispute_fraction=round(dispute, 3),
                 segments=segments)
 
 

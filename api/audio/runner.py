@@ -143,7 +143,9 @@ def _investigate(raw, filename, use_llm=False):
                 f"({frame['confidence']:.1%} provider confidence)."
             )
     unreliable = quality.get("unreliable", True)
-    result = fuse(frames["local"], frames["cloud"], duration, unreliable)
+    result = fuse(frames["local"], frames["cloud"], duration, unreliable,
+                  local_score=local.get("synthetic_score"),
+                  cutoff=local.get("local_cutoff"))
     timeline_note = "Window boundaries approximate timing, not exact edit points."
     if local.get("scope") == "clip":
         if frames["cloud"]:
