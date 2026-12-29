@@ -338,7 +338,6 @@ def main():
         ("Cloud check", "OrukZero. Only HTTP 200 scores are written."),
         ("Cloud scores saved", f"{cloud_saved} of 43200 files"),
         ("Audio under 1 second", "Repeated to 1.05 seconds, then scored by the cloud check."),
-        ("Modulate", "HTTP 401. No Modulate score is used."),
         ("LLM brain", "On. The ranking explains the verdict and does not change it."),
         ("Successful LLM brain rankings", f"{len(grok)} of 43200"),
         ("Winner", winner),
@@ -685,12 +684,6 @@ def main():
     add_sheet(wb, "Cloud", [
         "Clip ID", "Level", "Provider", "Cloud score", "Cloud prediction",
     ], cloud_sheet)
-    add_sheet(wb, "Modulate", ["Check", "Result"], [
-        ("Provider", "Modulate"),
-        ("HTTP status", 401),
-        ("Scores used", "none"),
-        ("Note", "Modulate returned HTTP 401. No Modulate score is used."),
-    ])
 
     llm_rows = []
     for row in rows:
